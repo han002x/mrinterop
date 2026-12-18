@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <defs>
+    <clipPath id="t"><rect width="180" height="180" rx="16"/></clipPath>
+    <linearGradient id="s" x1="90.0" y1="80.6" x2="69.5" y2="88.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#000" stop-opacity=".7"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#t)">
+    <rect width="180" height="180" fill="#1c1b1a"/>
+    <g transform="translate(90 90) skewX(-10) translate(-90 -90)">
+      <path d="M-53.9 -292.7L233.9 453.8L633.9 153.8L346.1 -392.7z" fill="#3a3835"/>
+      <path d="M-53.9 -292.7L233.9 453.8L196.5 468.2L-91.2 -278.3z" fill="url(#s)"/>
+      <path d="M40.0 138.0L77.0 42.0L103.0 42.0L140.0 138.0L112.1 138.0L104.5 118.2L75.5 118.2L67.9 138.0zM90.0 80.6L96.1 96.4L83.9 96.4z" fill="#fff" fill-rule="evenodd"/>
+      <path d="M90.0 42.0L103.0 42.0L140.0 138.0L112.1 138.0L90.0 80.6z" fill="#bdb9b3"/>
+    </g>
+  </g>
+  <rect x="1.5" y="1.5" width="177" height="177" rx="14.5" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="3"/>
+</svg>

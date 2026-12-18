@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/dwg-query.schema.json",
+  "title": "dwg query payload",
+  "description": "The result of `mrinterop dwg query`: the `data` member of the envelope with `--json`, or the document written with `--format json`. With `--format ndjson` each line is one element of `entities`, or, with `--summary`, a single line holding this object.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "filters",
+    "total",
+    "offset",
+    "limit",
+    "returned",
+    "truncated"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "filters": {
+      "type": "object",
+      "required": [
+        "layers",
+        "types",
+        "handles",
+        "blocks"
+      ],
+      "properties": {
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "handles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "limit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "returned": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "byType",
+        "byLayer",
+        "byBlock"
+      ],
+      "properties": {
+        "byType": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "byLayer": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "byBlock": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}

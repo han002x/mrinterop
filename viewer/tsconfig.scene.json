@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": false,
+    "incremental": false
+  },
+  "files": ["lib/scene/engine.js"],
+  "include": [],
+  "exclude": ["node_modules"]
+}

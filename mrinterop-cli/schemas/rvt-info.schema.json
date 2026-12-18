@@ -1,0 +1,691 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/rvt-info.schema.json",
+  "title": "MrInterop rvt info data payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "file",
+    "fileSize",
+    "kind",
+    "formatVersion",
+    "build",
+    "author",
+    "worksharing",
+    "locale",
+    "documentGuid",
+    "lastSavePath",
+    "properties",
+    "summary"
+  ],
+  "properties": {
+    "file": { "type": "string" },
+    "fileSize": { "type": "integer", "minimum": 0 },
+    "kind": { "enum": ["project", "family"] },
+    "formatVersion": { "type": ["integer", "null"] },
+    "build": { "type": ["string", "null"] },
+    "author": { "type": ["string", "null"] },
+    "worksharing": { "type": ["string", "null"] },
+    "locale": { "type": ["string", "null"] },
+    "documentGuid": { "type": ["string", "null"] },
+    "lastSavePath": { "type": ["string", "null"] },
+    "properties": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "elementCount",
+        "lastElementId",
+        "episodeCount",
+        "creationGuid",
+        "partAtom",
+        "externalReferenceCount"
+      ],
+      "properties": {
+        "elementCount": { "type": ["integer", "null"], "minimum": 0 },
+        "lastElementId": { "type": ["integer", "null"] },
+        "episodeCount": { "type": ["integer", "null"], "minimum": 0 },
+        "creationGuid": { "type": ["string", "null"] },
+        "partAtom": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["title", "categories", "familyTypeCount"],
+              "properties": {
+                "title": { "type": "string" },
+                "categories": { "type": "array", "items": { "type": "string" } },
+                "familyTypeCount": { "type": ["integer", "null"], "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "externalReferenceCount": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "streams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "size"],
+        "properties": {
+          "path": { "type": "string" },
+          "size": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "history": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "creationGuid",
+            "upgradeGuid",
+            "saveAsGuid",
+            "detachGuid",
+            "previousUpgradeGuid",
+            "nextSequenceNumber",
+            "upgradeVersions",
+            "episodeCount",
+            "episodes"
+          ],
+          "properties": {
+            "creationGuid": { "type": "string" },
+            "upgradeGuid": { "type": "string" },
+            "saveAsGuid": { "type": "string" },
+            "detachGuid": { "type": "string" },
+            "previousUpgradeGuid": { "type": ["string", "null"] },
+            "nextSequenceNumber": { "type": ["integer", "null"] },
+            "upgradeVersions": { "type": "array", "items": { "type": "integer" } },
+            "episodeCount": { "type": "integer", "minimum": 0 },
+            "episodes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["number", "guid"],
+                "properties": {
+                  "number": { "type": "integer", "minimum": 0 },
+                  "guid": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["types", "transmissionData"],
+      "properties": {
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "name",
+              "path",
+              "storedPath",
+              "linked",
+              "attachment",
+              "relative",
+              "units",
+              "loadState",
+              "placements"
+            ],
+            "properties": {
+              "id": { "type": "integer" },
+              "kind": { "enum": ["revit", "cad"] },
+              "label": { "type": "string" },
+              "name": { "type": "string" },
+              "path": { "type": ["string", "null"] },
+              "storedPath": { "type": ["string", "null"] },
+              "linked": { "type": "boolean" },
+              "attachment": { "type": ["boolean", "null"] },
+              "relative": { "type": ["boolean", "null"] },
+              "units": { "type": ["string", "null"] },
+              "loadState": { "type": ["string", "null"] },
+              "placements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "name",
+                    "positionMm",
+                    "rotationDeg",
+                    "viewId",
+                    "viewTitle",
+                    "parentId",
+                    "levelId"
+                  ],
+                  "properties": {
+                    "id": { "type": "integer" },
+                    "name": { "type": ["string", "null"] },
+                    "positionMm": { "$ref": "#/$defs/vec3" },
+                    "rotationDeg": { "type": "number" },
+                    "viewId": { "type": ["integer", "null"] },
+                    "viewTitle": { "type": ["string", "null"] },
+                    "parentId": { "type": ["integer", "null"] },
+                    "levelId": { "type": ["integer", "null"] }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "transmissionData": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["version", "isTransmitted", "references"],
+              "properties": {
+                "version": { "type": ["string", "null"] },
+                "isTransmitted": { "type": "boolean" },
+                "references": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "elementId",
+                      "kind",
+                      "path",
+                      "absolutePath",
+                      "pathType",
+                      "loadState"
+                    ],
+                    "properties": {
+                      "elementId": { "type": ["integer", "null"] },
+                      "kind": { "type": "string" },
+                      "path": { "type": ["string", "null"] },
+                      "absolutePath": { "type": ["string", "null"] },
+                      "pathType": { "type": ["string", "null"] },
+                      "loadState": { "type": ["string", "null"] }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "views": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "viewportCount", "groups"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "viewportCount": { "type": "integer", "minimum": 0 },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["group", "views"],
+            "properties": {
+              "group": { "type": "string" },
+              "views": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/viewEntry" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sheets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revisions", "sheets"],
+      "properties": {
+        "revisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "sequence",
+              "number",
+              "date",
+              "description",
+              "issued",
+              "issuedBy",
+              "issuedTo"
+            ],
+            "properties": {
+              "id": { "type": "integer" },
+              "sequence": { "type": "integer" },
+              "number": { "type": "string" },
+              "date": { "type": "string" },
+              "description": { "type": "string" },
+              "issued": { "type": "boolean" },
+              "issuedBy": { "type": "string" },
+              "issuedTo": { "type": "string" }
+            }
+          }
+        },
+        "sheets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/sheetEntry" }
+        }
+      }
+    },
+    "partAtom": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "updated",
+            "product",
+            "productVersion",
+            "categories",
+            "features",
+            "family"
+          ],
+          "properties": {
+            "title": { "type": "string" },
+            "updated": { "type": ["string", "null"] },
+            "product": { "type": ["string", "null"] },
+            "productVersion": { "type": ["string", "null"] },
+            "categories": { "type": "array", "items": { "type": "string" } },
+            "features": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["title", "groups"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["title", "params"],
+                      "properties": {
+                        "title": { "type": "string" },
+                        "params": {
+                          "type": "array",
+                          "items": { "$ref": "#/$defs/atomParam" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "family": {
+              "anyOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "host", "variationCount", "types"],
+                  "properties": {
+                    "kind": { "type": ["string", "null"] },
+                    "host": { "type": ["string", "null"] },
+                    "variationCount": { "type": ["integer", "null"], "minimum": 0 },
+                    "types": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name", "kind", "params"],
+                        "properties": {
+                          "name": { "type": "string" },
+                          "kind": { "type": ["string", "null"] },
+                          "params": {
+                            "type": "array",
+                            "items": { "$ref": "#/$defs/atomParam" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "found",
+          "originalId",
+          "owner",
+          "partition",
+          "createdEpisode",
+          "lastModifiedEpisode",
+          "lastUserModifiedEpisode",
+          "uniqueId",
+          "ifcGlobalId"
+        ],
+        "properties": {
+          "id": { "type": "integer" },
+          "found": { "type": "boolean" },
+          "originalId": { "type": ["integer", "null"] },
+          "owner": { "type": ["integer", "null"] },
+          "partition": { "type": ["integer", "null"] },
+          "createdEpisode": { "type": ["integer", "null"] },
+          "lastModifiedEpisode": { "type": ["integer", "null"] },
+          "lastUserModifiedEpisode": { "type": ["integer", "null"] },
+          "uniqueId": { "type": ["string", "null"] },
+          "ifcGlobalId": { "type": ["string", "null"] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "vec2": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "vec3": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "atomParam": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "typeOfParameter", "units", "value"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": ["string", "null"] },
+        "typeOfParameter": { "type": ["string", "null"] },
+        "units": { "type": ["string", "null"] },
+        "value": { "type": "string" }
+      }
+    },
+    "viewEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "class",
+        "kind",
+        "name",
+        "title",
+        "isTemplate",
+        "typeId",
+        "typeName",
+        "scale",
+        "levelId",
+        "levelName",
+        "templateId",
+        "templateName",
+        "description",
+        "cutOffsetMm",
+        "placements",
+        "camera",
+        "sheet"
+      ],
+      "properties": {
+        "id": { "type": "integer" },
+        "class": { "type": "string" },
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "isTemplate": { "type": "boolean" },
+        "typeId": { "type": ["integer", "null"] },
+        "typeName": { "type": ["string", "null"] },
+        "scale": { "type": ["number", "null"] },
+        "levelId": { "type": ["integer", "null"] },
+        "levelName": { "type": ["string", "null"] },
+        "templateId": { "type": ["integer", "null"] },
+        "templateName": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] },
+        "cutOffsetMm": { "type": ["number", "null"] },
+        "placements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["viewportId", "sheetId", "sheetNumber", "detailNumber"],
+            "properties": {
+              "viewportId": { "type": "integer" },
+              "sheetId": { "type": "integer" },
+              "sheetNumber": { "type": "string" },
+              "detailNumber": { "type": "string" }
+            }
+          }
+        },
+        "camera": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "projection",
+                "eyeMm",
+                "forward",
+                "up",
+                "cropped",
+                "verticalFovDeg",
+                "cropWidthMm",
+                "cropHeightMm"
+              ],
+              "properties": {
+                "projection": { "enum": ["perspective", "orthographic"] },
+                "eyeMm": { "$ref": "#/$defs/vec3" },
+                "forward": { "$ref": "#/$defs/vec3" },
+                "up": { "$ref": "#/$defs/vec3" },
+                "cropped": { "type": "boolean" },
+                "verticalFovDeg": { "type": ["number", "null"] },
+                "cropWidthMm": { "type": ["number", "null"] },
+                "cropHeightMm": { "type": ["number", "null"] }
+              }
+            }
+          ]
+        },
+        "sheet": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["number", "fields", "placedViews"],
+              "properties": {
+                "number": { "type": "string" },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" }
+                },
+                "placedViews": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["viewId", "name", "detailNumber"],
+                    "properties": {
+                      "viewId": { "type": "integer" },
+                      "name": { "type": "string" },
+                      "detailNumber": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "sheetEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "number",
+        "name",
+        "title",
+        "inSheetList",
+        "collection",
+        "titleBlock",
+        "fields",
+        "revisions",
+        "viewports",
+        "schedules",
+        "revisionSchedule",
+        "annotations"
+      ],
+      "properties": {
+        "id": { "type": "integer" },
+        "number": { "type": "string" },
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "inSheetList": { "type": "boolean" },
+        "collection": { "type": ["string", "null"] },
+        "titleBlock": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "family", "typeName", "widthMm", "heightMm", "paper"],
+              "properties": {
+                "id": { "type": "integer" },
+                "family": { "type": ["string", "null"] },
+                "typeName": { "type": ["string", "null"] },
+                "widthMm": { "type": ["number", "null"] },
+                "heightMm": { "type": ["number", "null"] },
+                "paper": { "type": ["string", "null"] }
+              }
+            }
+          ]
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["revisionId", "number", "date", "description", "explicit"],
+            "properties": {
+              "revisionId": { "type": "integer" },
+              "number": { "type": "string" },
+              "date": { "type": "string" },
+              "description": { "type": "string" },
+              "explicit": { "type": "boolean" }
+            }
+          }
+        },
+        "viewports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "viewId",
+              "viewName",
+              "viewKind",
+              "detailNumber",
+              "scale",
+              "positionMm",
+              "outlineMm",
+              "rotationDeg"
+            ],
+            "properties": {
+              "id": { "type": "integer" },
+              "viewId": { "type": "integer" },
+              "viewName": { "type": "string" },
+              "viewKind": { "type": ["string", "null"] },
+              "detailNumber": { "type": "string" },
+              "scale": { "type": ["number", "null"] },
+              "positionMm": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/vec2" }] },
+              "outlineMm": {
+                "anyOf": [
+                  { "type": "null" },
+                  {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/vec2" },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                ]
+              },
+              "rotationDeg": { "type": "integer" }
+            }
+          }
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "scheduleId", "name", "originMm", "rotationDeg"],
+            "properties": {
+              "id": { "type": "integer" },
+              "scheduleId": { "type": "integer" },
+              "name": { "type": "string" },
+              "originMm": { "$ref": "#/$defs/vec2" },
+              "rotationDeg": { "type": "integer" }
+            }
+          }
+        },
+        "revisionSchedule": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name"],
+              "properties": {
+                "id": { "type": "integer" },
+                "name": { "type": "string" }
+              }
+            }
+          ]
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "text", "positionMm"],
+            "properties": {
+              "id": { "type": "integer" },
+              "kind": { "enum": ["text", "symbol", "image"] },
+              "text": { "type": "string" },
+              "positionMm": { "$ref": "#/$defs/vec2" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

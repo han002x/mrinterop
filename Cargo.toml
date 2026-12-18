@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["mrinterop-rvt/server"]
+
+[profile.release-server]
+inherits = "release"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

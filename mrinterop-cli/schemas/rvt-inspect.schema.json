@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/rvt-inspect.schema.json",
+  "title": "MrInterop rvt inspect data payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "kind",
+    "fileSize",
+    "release",
+    "build",
+    "worksharing",
+    "documentGuid",
+    "counts",
+    "categories",
+    "levels",
+    "exports"
+  ],
+  "properties": {
+    "format": { "const": "rvt" },
+    "kind": { "enum": ["project", "family"] },
+    "fileSize": { "type": "integer", "minimum": 0 },
+    "release": { "type": ["integer", "null"] },
+    "build": { "type": ["string", "null"] },
+    "worksharing": { "type": ["string", "null"] },
+    "documentGuid": { "type": ["string", "null"] },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "elements",
+        "categorizedElements",
+        "rooms",
+        "views",
+        "viewTemplates",
+        "sheets",
+        "schedules",
+        "links",
+        "linkPlacements",
+        "externalReferences"
+      ],
+      "properties": {
+        "elements": { "type": "integer", "minimum": 0 },
+        "categorizedElements": { "type": "integer", "minimum": 0 },
+        "rooms": { "type": "integer", "minimum": 0 },
+        "views": { "type": "integer", "minimum": 0 },
+        "viewTemplates": { "type": "integer", "minimum": 0 },
+        "sheets": { "type": "integer", "minimum": 0 },
+        "schedules": { "type": "integer", "minimum": 0 },
+        "links": { "type": "integer", "minimum": 0 },
+        "linkPlacements": { "type": "integer", "minimum": 0 },
+        "externalReferences": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "enumName", "name", "count"],
+        "properties": {
+          "id": { "type": "integer" },
+          "enumName": { "type": ["string", "null"] },
+          "name": { "type": "string" },
+          "count": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "levels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "elevationFt", "elevationMm"],
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "elevationFt": { "type": "number" },
+          "elevationMm": { "type": "number" }
+        }
+      }
+    },
+    "exports": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gltf", "ifc", "plan", "schedule"],
+      "properties": {
+        "gltf": { "type": "boolean" },
+        "ifc": { "type": "boolean" },
+        "plan": { "type": "boolean" },
+        "schedule": { "type": "boolean" }
+      }
+    }
+  }
+}

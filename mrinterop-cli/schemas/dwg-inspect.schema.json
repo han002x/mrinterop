@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/dwg-inspect.schema.json",
+  "title": "dwg inspect payload",
+  "description": "The `data` member of the result envelope of `mrinterop dwg inspect`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "format",
+    "release",
+    "releaseName",
+    "fileSize",
+    "units",
+    "extents",
+    "coverage",
+    "entities",
+    "layers",
+    "blocks",
+    "layouts",
+    "exports"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "format": {
+      "const": "dwg"
+    },
+    "release": {
+      "type": "string",
+      "pattern": "^AC10[0-9]{2}$"
+    },
+    "releaseName": {
+      "type": "string"
+    },
+    "fileSize": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "units": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "insunits",
+        "name",
+        "metersPerUnit"
+      ],
+      "properties": {
+        "insunits": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "metersPerUnit": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "extents": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min",
+            "max"
+          ],
+          "properties": {
+            "min": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "max": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        }
+      ]
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "basis",
+        "sourceRecords",
+        "decoded",
+        "partial",
+        "opaque",
+        "failed"
+      ],
+      "properties": {
+        "basis": {
+          "const": "document"
+        },
+        "sourceRecords": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "decoded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partial": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "opaque": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "entities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "byType"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "byType": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "entities"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "entities": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "blocks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "layouts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "exports": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gltf",
+        "parse",
+        "aec",
+        "aecObjectsPresent"
+      ],
+      "properties": {
+        "gltf": {
+          "type": "boolean"
+        },
+        "parse": {
+          "type": "boolean"
+        },
+        "aec": {
+          "type": "boolean"
+        },
+        "aecObjectsPresent": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

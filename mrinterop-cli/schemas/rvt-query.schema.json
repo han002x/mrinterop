@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/rvt-query.schema.json",
+  "title": "MrInterop rvt query data payload",
+  "oneOf": [
+    { "$ref": "#/$defs/elementList" },
+    { "$ref": "#/$defs/summary" }
+  ],
+  "$defs": {
+    "element": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "class",
+        "category",
+        "categoryId",
+        "categoryEnum",
+        "family",
+        "type",
+        "name",
+        "level",
+        "levelId",
+        "hostId",
+        "parameters"
+      ],
+      "properties": {
+        "id": { "type": "integer" },
+        "class": { "type": ["string", "null"] },
+        "category": { "type": ["string", "null"] },
+        "categoryId": { "type": ["integer", "null"] },
+        "categoryEnum": { "type": ["string", "null"] },
+        "family": { "type": ["string", "null"] },
+        "type": { "type": ["string", "null"] },
+        "name": { "type": ["string", "null"] },
+        "level": { "type": ["string", "null"] },
+        "levelId": { "type": ["integer", "null"] },
+        "hostId": { "type": ["integer", "null"] },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "elementList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "offset", "limit", "returned", "hasMore", "elements"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "limit": { "type": ["integer", "null"], "minimum": 0 },
+        "returned": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" },
+        "elements": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/element" }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "byCategory", "byLevel"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "byCategory": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "enumName", "name", "count"],
+            "properties": {
+              "id": { "type": ["integer", "null"] },
+              "enumName": { "type": ["string", "null"] },
+              "name": { "type": ["string", "null"] },
+              "count": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "byLevel": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "count"],
+            "properties": {
+              "id": { "type": ["integer", "null"] },
+              "name": { "type": ["string", "null"] },
+              "count": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

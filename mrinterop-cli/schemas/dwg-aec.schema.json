@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/dwg-aec.schema.json",
+  "title": "dwg aec document",
+  "description": "AEC property sets written by `mrinterop dwg aec`.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "entities",
+    "warnings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "entities": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9A-F]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "attributes",
+          "property_sets"
+        ],
+        "properties": {
+          "attributes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "property_sets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/dwg-conversion.schema.json",
+  "title": "GLB asset.extras[\"dwg:conversion\"]",
+  "description": "Conversion statistics `dwg gltf` stores in the GLB. The extras object also carries `dwg:schemaVersion`.",
+  "type": "object",
+  "required": [
+    "source_entities",
+    "rendered_instances",
+    "nodes",
+    "points",
+    "line_segments",
+    "triangles",
+    "text_instances",
+    "substituted_fonts",
+    "hidden_instances",
+    "unsupported_entities",
+    "meters_per_unit",
+    "source_origin",
+    "diagnostics"
+  ],
+  "properties": {
+    "source_entities": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "rendered_instances": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nodes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "points": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "line_segments": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "triangles": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "text_instances": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "substituted_fonts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "hidden_instances": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unsupported_entities": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "meters_per_unit": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "source_origin": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "handle",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9A-F]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

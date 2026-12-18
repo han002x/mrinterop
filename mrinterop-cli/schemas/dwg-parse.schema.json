@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mrinterop.dev/schemas/dwg-parse.schema.json",
+  "title": "dwg parse document",
+  "description": "The full drawing graph written by `mrinterop dwg parse`. schemaVersion 2 renamed the earlier `schema_version` member.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "version",
+    "header",
+    "classes",
+    "metadata",
+    "named_object_dictionary",
+    "records",
+    "diagnostics",
+    "coverage"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^AC10[0-9]{2}$"
+    },
+    "header": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "classes": {},
+    "metadata": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "named_object_dictionary": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9A-F]+$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "records": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9A-F]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/record"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "handle",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9A-F]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": [
+        "source_records",
+        "decoded",
+        "partial",
+        "opaque",
+        "failed",
+        "synthetic",
+        "by_class"
+      ],
+      "properties": {
+        "source_records": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "decoded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partial": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "opaque": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "synthetic": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_class": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "record": {
+      "type": "object",
+      "required": [
+        "handle",
+        "class",
+        "kind",
+        "status",
+        "owner",
+        "extension_dictionary",
+        "fields"
+      ],
+      "properties": {
+        "handle": {
+          "type": "string",
+          "pattern": "^[0-9A-F]+$"
+        },
+        "class": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "entity",
+            "object",
+            "table",
+            "dictionary",
+            "x_record",
+            "control",
+            "subentity"
+          ]
+        },
+        "status": {
+          "enum": [
+            "decoded",
+            "partial",
+            "opaque",
+            "failed"
+          ]
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9A-F]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extension_dictionary": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9A-F]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fields": {},
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "target",
+              "reference_kind"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string",
+                "pattern": "^[0-9A-F]+$"
+              },
+              "reference_kind": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "encoding",
+            "offset",
+            "type_code",
+            "handle_bits",
+            "merged_hex",
+            "data",
+            "strings",
+            "references"
+          ]
+        },
+        "property_sets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
