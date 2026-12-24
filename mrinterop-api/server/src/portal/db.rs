@@ -1,11 +1,11 @@
-//! SQLite schema initialization, resource CRUD, and disk cleanup helpers.
+//! SQLite schema initialization, resource CRUD, and durable object cleanup.
 
 use super::{err, internal, missing, text, Result};
 use crate::routes::Shared;
+use crate::storage::{output_key, prepared_key, upload_key, upload_meta_key};
 use axum::http::StatusCode;
 use rusqlite::{params, Connection};
 use serde_json::Value;
-use std::path::PathBuf;
 
 pub(super) fn db(st: &Shared) -> Result<Connection> {
     let c = Connection::open(st.data.join("application.sqlite3")).map_err(internal)?;
@@ -24,6 +24,7 @@ pub fn init(st: &Shared) -> Result<()> {
  CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES users(id),data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS resources(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects(id),kind TEXT NOT NULL,data TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS resource_project ON resources(project,kind);
+ CREATE TABLE IF NOT EXISTS pending_object_deletes(key TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS throttle(key TEXT PRIMARY KEY,count INTEGER NOT NULL,expires INTEGER NOT NULL);").map_err(internal)?;
     let tx = c.transaction().map_err(internal)?;
     let version: u32 = tx
@@ -66,47 +67,106 @@ pub(super) fn list(st: &Shared, p: &str, kind: &str) -> Result<Vec<Value>> {
         .collect()
 }
 
-pub(super) fn remove_files(paths: &[PathBuf]) {
-    for path in paths {
-        if let Err(e) = std::fs::remove_file(path) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(path=%path.display(),error=%e,"could not remove file");
-            }
+pub(super) fn file_keys(key: &str) -> Vec<String> {
+    vec![
+        upload_key(key),
+        upload_meta_key(key),
+        prepared_key(key),
+        format!("prepared/{key}.part.glb"),
+        format!("prepared/{key}.mapping.json"),
+        format!("conversions/{key}.log"),
+        format!("conversions/{key}-cleanup.json"),
+    ]
+}
+
+pub(super) fn run_keys(run: &Value) -> Vec<String> {
+    let key = run["id"].as_str().unwrap_or_default();
+    let mut keys = vec![
+        format!("conversions/{key}.log"),
+        format!("conversions/{key}-cleanup.json"),
+        output_key(key, "glb.part"),
+    ];
+    for job in [
+        Some(key),
+        run["result"]["jobId"].as_str().filter(|job| *job != key),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for extension in ["glb", "ifc", "json"] {
+            keys.push(output_key(job, extension));
+        }
+    }
+    keys
+}
+
+pub(super) fn queue_deletes(c: &Connection, keys: &[String]) -> Result<()> {
+    for key in keys {
+        c.execute(
+            "INSERT OR IGNORE INTO pending_object_deletes VALUES(?)",
+            [key],
+        )
+        .map_err(internal)?;
+    }
+    Ok(())
+}
+
+pub(super) fn finish_upload(
+    st: &Shared,
+    project: &str,
+    file: &Value,
+    keys: &[String],
+) -> Result<()> {
+    let mut c = db(st)?;
+    let tx = c.transaction().map_err(internal)?;
+    tx.execute(
+        "INSERT INTO resources VALUES(?,?,?,?)",
+        params![text(file, "id")?, project, "file", file.to_string()],
+    )
+    .map_err(internal)?;
+    for key in keys {
+        tx.execute("DELETE FROM pending_object_deletes WHERE key=?", [key])
+            .map_err(internal)?;
+    }
+    tx.commit().map_err(internal)
+}
+
+pub(super) async fn purge_after_request(st: &Shared, keys: &[String]) {
+    // Deletion is committed. Bound the HTTP wait if the object store is down.
+    // Any objects still in the journal are handled by the cleanup worker.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), purge_objects(st, keys)).await;
+}
+
+pub(super) async fn purge_objects(st: &Shared, keys: &[String]) {
+    for key in keys {
+        if let Err(error) = purge_object(st, key).await {
+            tracing::warn!(key, error=?error, "object deletion will be retried");
         }
     }
 }
-pub(super) fn file_paths(st: &Shared, key: &str) -> Vec<PathBuf> {
-    let prepared = st.data.join("prepared");
-    let logs = st.data.join("conversions");
-    vec![
-        st.upload_path(key),
-        st.upload_meta_path(key),
-        prepared.join(format!("{key}.glb")),
-        prepared.join(format!("{key}.part.glb")),
-        prepared.join(format!("{key}.mapping.json")),
-        logs.join(format!("{key}.log")),
-        logs.join(format!("{key}-cleanup.json")),
-    ]
+
+async fn purge_object(st: &Shared, key: &str) -> Result<()> {
+    st.storage.delete(key).await.map_err(internal)?;
+    db(st)?
+        .execute("DELETE FROM pending_object_deletes WHERE key=?", [key])
+        .map_err(internal)?;
+    Ok(())
 }
-pub(super) fn run_paths(st: &Shared, run: &Value) -> Vec<PathBuf> {
-    let key = run["id"].as_str().unwrap_or_default();
-    let logs = st.data.join("conversions");
-    let outputs = st.data.join("outputs");
-    let mut paths = vec![
-        logs.join(format!("{key}.log")),
-        logs.join(format!("{key}-cleanup.json")),
-        outputs.join(format!("{key}.glb.part")),
-    ];
-    for job in [run["result"]["jobId"].as_str(), Some(key)]
-        .into_iter()
-        .flatten()
-    {
-        paths.push(outputs.join(format!("{job}.glb")));
-        paths.push(outputs.join(format!("{job}.ifc")));
-        paths.push(outputs.join(format!("{job}.json")));
-    }
-    paths
+
+pub(super) async fn pending_deletes(st: &Shared) -> Result<Vec<String>> {
+    let _queue = st.queue_lock.lock().await;
+    let c = db(st)?;
+    let mut query = c
+        .prepare("SELECT key FROM pending_object_deletes ORDER BY rowid")
+        .map_err(internal)?;
+    let rows = query.query_map([], |row| row.get(0)).map_err(internal)?;
+    let mut keys = rows
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .map_err(internal)?;
+    st.exclude_active_uploads(&mut keys);
+    Ok(keys)
 }
+
 pub(super) fn ensure_idle(items: &[Value]) -> Result<()> {
     if items.iter().any(|v| v["status"] == "running") {
         return Err(err(
@@ -116,9 +176,16 @@ pub(super) fn ensure_idle(items: &[Value]) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn delete_rows(st: &Shared, p: &str, ids: &[String], project: bool) -> Result<()> {
+pub(super) fn delete_rows(
+    st: &Shared,
+    p: &str,
+    ids: &[String],
+    project: bool,
+    keys: &[String],
+) -> Result<()> {
     let mut c = db(st)?;
     let tx = c.transaction().map_err(internal)?;
+    queue_deletes(&tx, keys)?;
     for id in ids {
         tx.execute(
             "DELETE FROM resources WHERE id=? AND project=?",

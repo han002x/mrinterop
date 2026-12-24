@@ -1,5 +1,6 @@
 //! Public HTTP handlers for the installed MrInterop worker.
 use crate::state::{AppState, OutputFormat};
+use crate::storage::{self, upload_key, upload_meta_key};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -8,7 +9,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{ffi::OsString, process::Stdio, sync::Arc, time::Duration};
+use std::{ffi::OsString, path::Path as FsPath, process::Stdio, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
 
 pub type Shared = Arc<AppState>;
@@ -48,9 +49,24 @@ struct WorkerResponse {
 }
 
 pub async fn run_worker(st: &AppState, operation: Value) -> ApiResult<Value> {
+    let scratch = st.scratch().map_err(ApiError::unavailable)?;
+    run_worker_at(st, scratch.path(), operation).await
+}
+
+pub async fn stage_upload(st: &AppState, scratch: &FsPath, id: &str) -> ApiResult<()> {
+    storage::stage(&*st.storage, scratch, &upload_key(id))
+        .await
+        .map_err(ApiError::unavailable)?;
+    storage::stage_if_present(&*st.storage, scratch, &upload_meta_key(id))
+        .await
+        .map_err(ApiError::unavailable)?;
+    Ok(())
+}
+
+pub async fn run_worker_at(st: &AppState, data: &FsPath, operation: Value) -> ApiResult<Value> {
     let binary =
         std::env::var_os("MRINTEROP_CLI_PATH").unwrap_or_else(|| OsString::from("mrinterop"));
-    let payload = serde_json::to_vec(&json!({"data":st.data,"operation":operation}))
+    let payload = serde_json::to_vec(&json!({"data":data,"operation":operation}))
         .map_err(ApiError::unavailable)?;
     let result = tokio::time::timeout(Duration::from_secs(600), async {
         let _permit = st
@@ -174,8 +190,11 @@ pub async fn preview(
     Query(query): Query<PreviewQuery>,
     body: Option<Json<Value>>,
 ) -> ApiResult<Json<Value>> {
-    run_worker(
+    let scratch = st.scratch().map_err(ApiError::unavailable)?;
+    stage_upload(&st, scratch.path(), &id).await?;
+    run_worker_at(
         &st,
+        scratch.path(),
         json!({"name":"preview","id":id,"query":query,"mapping":body.map(|v| v.0)}),
     )
     .await
@@ -188,8 +207,11 @@ pub async fn node(
     Query(query): Query<FormatQuery>,
     body: Option<Json<Value>>,
 ) -> ApiResult<Json<Value>> {
-    run_worker(
+    let scratch = st.scratch().map_err(ApiError::unavailable)?;
+    stage_upload(&st, scratch.path(), &id).await?;
+    run_worker_at(
         &st,
+        scratch.path(),
         json!({"name":"node","id":id,"element":element,"query":query,"mapping":body.map(|v| v.0)}),
     )
     .await

@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked -p mrinterop-server
+      - run: cargo test --locked -p mrinterop-server --features seaweedfs
 
   viewer:
     runs-on: ubuntu-latest
