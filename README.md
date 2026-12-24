@@ -1,6 +1,35 @@
-# MrInterop app
+<p align="center">
+  <img src="viewer/brand/mark.svg" alt="" width="72">
+</p>
 
-The browser viewer, HTTP API, and agent skill for MrInterop. Open GLB, embedded glTF, and DWG drawing JSON files locally at `/viewer`. RVT/DWG source file conversion requires the separately distributed MrInterop CLI.
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="viewer/brand/wordmark-dark.svg">
+    <img src="viewer/brand/wordmark.svg" alt="MrInterop" width="360">
+  </picture>
+</h1>
+
+<p align="center">
+  <strong>Open Revit and DWG models in the browser, without Autodesk software.</strong>
+</p>
+
+This repository holds the browser viewer, HTTP API, and agent skill for MrInterop. Open GLB, embedded glTF, and DWG drawing JSON files locally at `/viewer`. RVT/DWG source file conversion requires the separately distributed MrInterop CLI.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/viewer-dark.png">
+  <img src="docs/viewer-light.png" alt="The MrInterop viewer showing the Revit basic sample project in 3D. Objects are grouped by level on the left, and the selected roof's identity, references and material layers are listed on the right.">
+</picture>
+
+## What the viewer shows
+
+- **3D model.** Orbit, zoom, fit the whole model or frame the selection. Click an element to select it.
+- **Objects by level.** Revit elements are grouped by level, and DWG entities by layer. Search by name or handle, and show or hide each group.
+- **Element properties.** Identity, references, built-in parameters, and the material layers of walls, floors and roofs, with relations to other elements.
+- **Saved views.** Browse the model's views and cameras by type: 3D views, floor plans, elevations, sections and more.
+- **Private projects.** With the API running, sign in to upload RVT/DWG files, convert them, and download GLB or IFC exports.
+
+> [!NOTE]
+> MrInterop is an independent project. It is not affiliated with, endorsed by, or sponsored by Autodesk. Autodesk, Revit, AutoCAD, and DWG are trademarks of their respective owners. The file formats are undocumented, so parsing is based on investigation and may be incomplete or wrong for some files. Use only files you have the right to process.
 
 ## Run the viewer
 
