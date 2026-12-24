@@ -7,7 +7,9 @@ use tower::ServiceExt;
 #[tokio::test]
 async fn production_does_not_expose_legacy_resources() {
     let data = std::env::temp_dir().join(format!("mrinterop-server-test-{}", uuid::Uuid::new_v4()));
-    let state = Arc::new(state::AppState::new(data.clone(), 1024 * 1024).unwrap());
+    let state = Arc::new(
+        state::AppState::new(data.clone(), 1024 * 1024, storage::local(&data).unwrap()).unwrap(),
+    );
     portal::init(&state).unwrap();
     let production = app(state, 1);
     for path in [
@@ -40,9 +42,11 @@ async fn production_does_not_expose_legacy_resources() {
 async fn deleting_portal_resources_removes_records_and_files() {
     use sha2::{Digest, Sha256};
     let d = std::env::temp_dir().join(format!("mrinterop-server-test-{}", uuid::Uuid::new_v4()));
-    let state = Arc::new(state::AppState::new(d.clone(), 1024 * 1024).unwrap());
+    let state = Arc::new(
+        state::AppState::new(d.clone(), 1024 * 1024, storage::local(&d).unwrap()).unwrap(),
+    );
     portal::init(&state).unwrap();
-    for dir in ["prepared", "conversions"] {
+    for dir in ["uploads", "prepared", "conversions", "outputs"] {
         std::fs::create_dir_all(d.join(dir)).unwrap();
     }
     let cookie_value = "test-session";
@@ -193,4 +197,35 @@ async fn deleting_portal_resources_removes_records_and_files() {
     );
     drop(c);
     std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn startup_clears_abandoned_staging_after_the_previous_api_exits() {
+    let data = tempfile::tempdir().unwrap();
+    let state = || {
+        state::AppState::new(
+            data.path().to_owned(),
+            1024 * 1024,
+            storage::local(data.path()).unwrap(),
+        )
+        .unwrap()
+    };
+
+    let mut first = state();
+    first.initialize_scratch().unwrap();
+    let abandoned = first.scratch().unwrap().keep();
+    let partial = abandoned.join("source");
+    std::fs::write(&partial, b"partial upload").unwrap();
+    let unrelated = data.path().join("saved-project");
+    std::fs::write(&unrelated, b"persistent data").unwrap();
+
+    let mut second = state();
+    assert!(second.initialize_scratch().is_err());
+    assert!(partial.exists());
+
+    drop(first);
+    second.initialize_scratch().unwrap();
+    assert!(!abandoned.exists());
+    assert!(unrelated.exists());
+    assert!(second.scratch().unwrap().path().starts_with(data.path()));
 }

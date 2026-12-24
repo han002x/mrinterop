@@ -1,5 +1,6 @@
 use crate::routes::{ApiError, Shared};
 use crate::state::OutputFormat;
+use crate::storage::output_key;
 use axum::{
     body::Body,
     extract::{Path, State},
@@ -34,7 +35,6 @@ fn base_name(name: &str) -> String {
     name.rsplit(['/', '\\']).next().unwrap_or(name).to_string()
 }
 
-/// Stream a multipart field to `path`, returning bytes written.
 pub async fn output(
     State(st): State<Shared>,
     Path(file): Path<String>,
@@ -48,25 +48,38 @@ pub async fn output(
         )
     };
     check_id(job)?;
-    let bytes = tokio::fs::read(st.output_path(job, format))
+    let object = st
+        .storage
+        .get(&output_key(job, format.extension()))
         .await
-        .map_err(|_| ApiError::not_found("output"))?;
-    let source = tokio::fs::read(st.output_meta_path(job))
+        .map_err(crate::portal::internal)?
+        .ok_or_else(|| ApiError::not_found("output"))?;
+    let source = match st
+        .storage
+        .get(&output_key(job, "json"))
         .await
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|m| m["sourceName"].as_str().map(str::to_string))
-        .filter(|s| !s.is_empty());
+        .map_err(crate::portal::internal)?
+    {
+        Some(metadata) => {
+            let bytes = metadata.bytes().await.map_err(crate::portal::internal)?;
+            serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .and_then(|m| m["sourceName"].as_str().map(str::to_string))
+                .filter(|s| !s.is_empty())
+        }
+        None => None,
+    };
     let download = download_name(source.as_deref().unwrap_or(job), format);
     Ok((
         [
             (header::CONTENT_TYPE, format.mime().to_string()),
+            (header::CONTENT_LENGTH, object.size.to_string()),
             (
                 header::CONTENT_DISPOSITION,
                 format!("{}; filename=\"{download}\"", "inline"),
             ),
         ],
-        Body::from(bytes),
+        Body::from_stream(object.into_stream()),
     )
         .into_response())
 }

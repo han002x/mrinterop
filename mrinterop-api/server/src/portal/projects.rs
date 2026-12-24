@@ -2,10 +2,12 @@
 
 use super::auth::{owner, user};
 use super::db::{
-    db, delete_rows, ensure_idle, file_paths, list, put, remove_files, resource, run_paths,
+    db, delete_rows, ensure_idle, file_keys, finish_upload, list, purge_after_request,
+    queue_deletes, resource, run_keys,
 };
 use super::{bad, err, id, internal, now, text, Result};
 use crate::routes::Shared;
+use crate::storage::{upload_key, upload_meta_key};
 use axum::{
     extract::{Multipart, Path, State},
     http::{HeaderMap, StatusCode},
@@ -111,35 +113,47 @@ pub async fn upload(
             return Err(bad("Choose an RVT-family or DWG source file."));
         }
         let key = id();
-        let path = st.upload_path(&key);
-        let mut out = tokio::fs::File::create(&path).await.map_err(internal)?;
-        let limit = st.max_upload;
+        let scratch = st.scratch().map_err(internal)?;
+        let source = scratch.path().join("source");
+        let metadata = scratch.path().join("metadata");
+        let mut out = tokio::fs::File::create(&source).await.map_err(internal)?;
         let mut size = 0;
-        let result = async {
-            while let Some(bytes) = f.chunk().await.map_err(internal)? {
-                size += bytes.len();
-                if size > limit {
-                    return Err(err(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "This file exceeds the upload limit.",
-                    ));
-                }
-                out.write_all(&bytes).await.map_err(internal)?;
+        while let Some(bytes) = f.chunk().await.map_err(internal)? {
+            size += bytes.len();
+            if size > st.max_upload {
+                return Err(err(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "This file exceeds the upload limit.",
+                ));
             }
-            out.flush().await.map_err(internal)?;
-            Ok(())
+            out.write_all(&bytes).await.map_err(internal)?;
         }
-        .await;
+        out.shutdown().await.map_err(internal)?;
         drop(out);
-        if let Err(e) = result {
-            let _ = tokio::fs::remove_file(path).await;
-            return Err(e);
-        }
-        tokio::fs::write(st.upload_meta_path(&key), json!({"name":name}).to_string())
+        tokio::fs::write(&metadata, json!({"name":name}).to_string())
             .await
             .map_err(internal)?;
         let v = json!({"id":key,"name":name,"size":size,"source":if ext=="dwg"{"dwg"}else{"rvt"},"status":"queued","createdAt":now()});
-        put(&st, &p, "file", &v)?;
+        let keys = [upload_key(&key), upload_meta_key(&key)];
+        let _upload = {
+            let _queue = st.queue_lock.lock().await;
+            owner(&st, &h, &p)?;
+            // Journal the keys before writing so a restart can clean up abandoned uploads.
+            let upload = st.protect_upload(&keys);
+            queue_deletes(&db(&st)?, &keys)?;
+            upload
+        };
+        st.storage
+            .put_file(&keys[0], &source)
+            .await
+            .map_err(internal)?;
+        st.storage
+            .put_file(&keys[1], &metadata)
+            .await
+            .map_err(internal)?;
+        let _queue = st.queue_lock.lock().await;
+        owner(&st, &h, &p)?;
+        finish_upload(&st, &p, &v, &keys)?;
         return Ok(Json(v));
     }
     Err(bad("Choose a file to upload."))
@@ -287,19 +301,20 @@ pub async fn delete_project(
     Path(p): Path<String>,
     h: HeaderMap,
 ) -> Result<StatusCode> {
+    let queue = st.queue_lock.lock().await;
     owner(&st, &h, &p)?;
     let files = list(&st, &p, "file")?;
     let runs = list(&st, &p, "run")?;
     ensure_idle(&files)?;
     ensure_idle(&runs)?;
-    delete_rows(&st, &p, &[], true)?;
-    for f in &files {
-        let key = text(f, "id")?;
-        remove_files(&file_paths(&st, key));
+    let mut keys = Vec::new();
+    for file in &files {
+        keys.extend(file_keys(text(file, "id")?));
     }
-    for r in &runs {
-        remove_files(&run_paths(&st, r));
-    }
+    keys.extend(runs.iter().flat_map(run_keys));
+    delete_rows(&st, &p, &[], true, &keys)?;
+    drop(queue);
+    purge_after_request(&st, &keys).await;
     Ok(StatusCode::NO_CONTENT)
 }
 pub async fn delete_file(
@@ -307,6 +322,7 @@ pub async fn delete_file(
     Path((p, key)): Path<(String, String)>,
     h: HeaderMap,
 ) -> Result<StatusCode> {
+    let queue = st.queue_lock.lock().await;
     owner(&st, &h, &p)?;
     let file = resource(&st, &p, &key, "file")?;
     let runs: Vec<Value> = list(&st, &p, "run")?
@@ -320,11 +336,11 @@ pub async fn delete_file(
         .filter_map(|r| r["id"].as_str().map(str::to_owned))
         .collect();
     ids.push(key.clone());
-    delete_rows(&st, &p, &ids, false)?;
-    remove_files(&file_paths(&st, &key));
-    for r in &runs {
-        remove_files(&run_paths(&st, r));
-    }
+    let mut keys = file_keys(&key);
+    keys.extend(runs.iter().flat_map(run_keys));
+    delete_rows(&st, &p, &ids, false, &keys)?;
+    drop(queue);
+    purge_after_request(&st, &keys).await;
     Ok(StatusCode::NO_CONTENT)
 }
 pub async fn delete_config(
@@ -334,7 +350,7 @@ pub async fn delete_config(
 ) -> Result<StatusCode> {
     owner(&st, &h, &p)?;
     resource(&st, &p, &key, "config")?;
-    delete_rows(&st, &p, &[key], false)?;
+    delete_rows(&st, &p, &[key], false, &[])?;
     Ok(StatusCode::NO_CONTENT)
 }
 pub async fn delete_run(
@@ -342,10 +358,13 @@ pub async fn delete_run(
     Path((p, key)): Path<(String, String)>,
     h: HeaderMap,
 ) -> Result<StatusCode> {
+    let queue = st.queue_lock.lock().await;
     owner(&st, &h, &p)?;
     let run = resource(&st, &p, &key, "run")?;
     ensure_idle(std::slice::from_ref(&run))?;
-    delete_rows(&st, &p, &[key], false)?;
-    remove_files(&run_paths(&st, &run));
+    let keys = run_keys(&run);
+    delete_rows(&st, &p, &[key], false, &keys)?;
+    drop(queue);
+    purge_after_request(&st, &keys).await;
     Ok(StatusCode::NO_CONTENT)
 }
