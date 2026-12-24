@@ -1,4 +1,0 @@
-# One compile job at a time keeps memory within the resource reserve
-# described in AGENTS.md. Override with CARGO_BUILD_JOBS when there is room.
-[build]
-jobs = 1
