@@ -15,7 +15,7 @@ Open <http://localhost:4567/viewer>. The local viewer does not require an accoun
 
 ## Run the conversion API
 
-Obtain a pinned CLI binary package for your platform from your private release channel. Check its checksum, extract `mrinterop`, and verify that the version matches your deployment.
+The shared Axum HTTP API (`mrinterop-server`) lives in `mrinterop-api/server/`. Obtain a pinned CLI binary package for your platform from your private release channel. Check its checksum, extract `mrinterop`, and verify that the version matches your deployment.
 
 ```sh
 sha256sum -c mrinterop-VERSION-linux-x86_64.tar.gz.sha256
