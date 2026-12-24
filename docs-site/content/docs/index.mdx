@@ -1,0 +1,62 @@
+---
+title: Overview
+description: How MrInterop turns Revit and DWG files into glTF and IFC, from the command line or the API, and where each part is documented.
+---
+
+MrInterop reads Autodesk Revit (`.rvt`, `.rfa`, `.rte`, `.rft`) and DWG files
+without Autodesk software, and exports them as glTF binary
+(GLB) or IFC4. The formats are undocumented, so the decoders are based on
+investigation and can be incomplete for some files.
+
+## How a conversion works
+
+<Mermaid
+  chart={`flowchart LR
+    src["Source file<br/>.rvt · .dwg"] --> up["Upload to a project<br/>POST /files"]
+    up --> prep["Prepare<br/>(background worker)"]
+    prep --> insp["Inspection<br/>RVT: facets + summary<br/>DWG: prepared GLB"]
+    cfg["Configuration<br/>(versioned mapping)"] --> run
+    insp --> run["Conversion run<br/>POST /conversions"]
+    run --> out["Output<br/>GLB or IFC4"]`}
+/>
+
+1. A signed-in, verified user creates a **project** and uploads a **source file**.
+2. A background worker **prepares** the file. RVT files are decoded and
+   summarized. DWG files are converted once to a native GLB.
+3. The user writes a **configuration**: a mapping that selects, groups, names
+   and annotates what goes into the output. Each save creates an immutable
+   revision.
+4. A **conversion run** applies one configuration revision to one prepared
+   file and stores the output for download.
+
+## Conversion kinds
+
+Every configuration and run has a `kind`. The kind fixes the source format,
+the output format and the shape of the mapping.
+
+| Kind | Source | Output | Mapping reference |
+| --- | --- | --- | --- |
+| `rvt-glb` | Revit | GLB (`model/gltf-binary`) | [Revit to glTF](/docs/export-configuration/rvt-gltf) |
+| `rvt-ifc` | Revit | IFC4 STEP (`application/x-step`) | [Revit to IFC](/docs/export-configuration/rvt-ifc) |
+| `dwg-glb` | DWG | GLB (`model/gltf-binary`) | [DWG to glTF](/docs/export-configuration/dwg-gltf) |
+
+## Components
+
+| Component | Contents |
+| --- | --- |
+| [`mrinterop-cli`](https://www.npmjs.com/package/mrinterop-cli) | The `mrinterop` command: reads and converts Revit and DWG files. Installed from npm |
+| `mrinterop-api/server/` | Axum HTTP API (`mrinterop-server`), which runs the CLI for each file |
+| `viewer/` | Next.js application: accounts, projects, the mapping editor and the 3D viewer |
+| `docs-site/` | This documentation site |
+
+The viewer proxies every `/api/*` request to `mrinterop-server`. Local GLB,
+glTF and drawing JSON files can be opened at `/viewer` without the API.
+
+## Where to go next
+
+<Cards>
+  <Card title="CLI" href="/docs/cli" description="The mrinterop binary: inspect, query, convert, and every Revit and DWG command." />
+  <Card title="API" href="/docs/api" description="Authentication, projects, files, configurations and conversions over HTTP." />
+  <Card title="Export configuration" href="/docs/export-configuration" description="Every mapping field for Revit to glTF, Revit to IFC and DWG to glTF." />
+  <Card title="Data model" href="/docs/data-model" description="Stored records and what the outputs contain." />
+</Cards>

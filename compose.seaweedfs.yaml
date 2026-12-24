@@ -1,0 +1,72 @@
+# Optional SeaweedFS project storage. Layer this file over either setup:
+#
+#   docker compose -f compose.prod.yaml -f compose.seaweedfs.yaml up --build -d
+#   docker compose -f compose.dev.yaml -f compose.seaweedfs.yaml up --build -d
+#
+# Without it, the API keeps project files on its /data volume next to SQLite.
+# Set MRINTEROP_S3_ACCESS_KEY and MRINTEROP_S3_SECRET_KEY first.
+
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.13
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0", "-webdav=false", "-admin.ui=false", "-master.telemetry=false", "-s3.port.iceberg=0"]
+    environment: &s3-credentials
+      AWS_ACCESS_KEY_ID: ${MRINTEROP_S3_ACCESS_KEY:?Set MRINTEROP_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${MRINTEROP_S3_SECRET_KEY:?Set MRINTEROP_S3_SECRET_KEY}
+    volumes:
+      - seaweed:/data
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  storage-init:
+    image: chrislusf/seaweedfs:4.13
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        bucket="http://seaweedfs:8333/$$MRINTEROP_S3_BUCKET"
+        s3() {
+          curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" \
+            --user "$$AWS_ACCESS_KEY_ID:$$AWS_SECRET_ACCESS_KEY" "$$@"
+        }
+        if ! s3 --head "$$bucket" >/dev/null 2>&1; then
+          s3 --request PUT "$$bucket"
+        fi
+        s3 --head "$$bucket" >/dev/null
+    environment:
+      <<: *s3-credentials
+      MRINTEROP_S3_BUCKET: ${MRINTEROP_S3_BUCKET:-mrinterop-projects}
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    networks: [storage]
+
+  api:
+    build:
+      args:
+        # Compiles the S3 client into the production image.
+        MRINTEROP_SERVER_FEATURES: seaweedfs
+    environment:
+      # Read by the development image's cargo watch command.
+      MRINTEROP_SERVER_FEATURES: seaweedfs
+      MRINTEROP_STORAGE: seaweedfs
+      MRINTEROP_S3_ENDPOINT: http://seaweedfs:8333
+      MRINTEROP_S3_BUCKET: ${MRINTEROP_S3_BUCKET:-mrinterop-projects}
+      MRINTEROP_S3_ACCESS_KEY: ${MRINTEROP_S3_ACCESS_KEY:?Set MRINTEROP_S3_ACCESS_KEY}
+      MRINTEROP_S3_SECRET_KEY: ${MRINTEROP_S3_SECRET_KEY:?Set MRINTEROP_S3_SECRET_KEY}
+    networks: [default, storage]
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+
+volumes:
+  # Named <project>_seaweed, for example mrinterop-prod_seaweed.
+  seaweed:
+
+networks:
+  storage:
+    internal: true

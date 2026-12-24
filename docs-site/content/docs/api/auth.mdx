@@ -1,0 +1,90 @@
+---
+title: Authentication
+description: Sign-up, email verification, sign-in, password reset and admin provisioning.
+---
+
+Accounts are stored in the server's SQLite database. Passwords are hashed with
+Argon2. Session and email tokens are random 32-byte values, and only their
+SHA-256 digests are stored.
+
+Every `POST /api/auth/{action}` request takes a JSON body, even when it has no
+fields (send `{}`), and must pass the [`Origin` check](/docs/api#authentication-and-request-rules).
+
+## Field rules
+
+| Field | Rule |
+| --- | --- |
+| `email` | Trimmed and lowercased, at most 254 bytes, and must contain `@` |
+| `password` | At least 12 characters and at most 256 bytes |
+| `name` | Trimmed, 1 to 120 bytes |
+
+## Endpoints
+
+### `GET /api/auth/session`
+
+Returns the signed-in user, or `401`.
+
+```json
+{ "id": "6c1f…", "email": "ada@example.com", "name": "Ada", "verified": true, "isAdmin": false }
+```
+
+### `POST /api/auth/signup`
+
+Body: `{ "email", "name", "password" }`. Creates an unverified account and
+emails a verification link. If the email already has an account, no account is
+created and a new verification link is sent, so the response does not reveal
+whether the address is registered. Returns `{ "ok": true }`.
+
+### `POST /api/auth/verify`
+
+Body: `{ "token" }`, taken from the link
+`{MRINTEROP_PUBLIC_URL}/verify-email?token=…`. Marks the account verified.
+Verification links expire after 24 hours.
+
+### `POST /api/auth/resend`
+
+Body: `{ "email" }`. Sends a new verification link if the account exists.
+Always returns `{ "ok": true }`.
+
+### `POST /api/auth/login`
+
+Body: `{ "email", "password" }`. On success, sets the `mrinterop_session`
+cookie and returns `{ "ok": true }`. A wrong email or password returns `401`
+with `"Invalid email or password."` Unverified users can sign in, but project
+routes return `403` until they verify.
+
+### `POST /api/auth/logout`
+
+Body: `{}`. Deletes the session and clears the cookie.
+
+### `POST /api/auth/forgot`
+
+Body: `{ "email" }`. Sends a reset link
+`{MRINTEROP_PUBLIC_URL}/reset-password?token=…` if the account exists. Always
+returns `{ "ok": true }`. Reset links expire after 1 hour.
+
+### `POST /api/auth/reset`
+
+Body: `{ "token", "password" }`. Sets the new password and signs out every
+session of that user.
+
+## Token and rate rules
+
+- Using a verification or reset token deletes every outstanding token of the
+  same kind for that user. An expired or used token returns `400` with
+  `"This link has expired or has already been used."`
+- `signup`, `login`, `forgot` and `resend` are rate-limited per action and
+  email: the 11th attempt within 15 minutes returns `429`.
+- If `MRINTEROP_SMTP_HOST` is unset or delivery fails, `signup`, `resend` and
+  `forgot` return `503`. During development, `compose.dev.yaml` runs Mailpit
+  with its inbox at `http://localhost:8025`.
+
+## Admin provisioning
+
+Set `MRINTEROP_ADMIN_EMAIL` and `MRINTEROP_ADMIN_PASSWORD` (and optionally
+`MRINTEROP_ADMIN_NAME`) before starting the server to create a verified admin
+without email. Both variables must be set together, and the password follows
+the rules above. Startup fails if either is invalid.
+
+If an account with that email already exists, it is marked verified and admin.
+Its name and password are kept.

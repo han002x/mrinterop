@@ -1,0 +1,66 @@
+name: mrinterop-prod
+
+services:
+  api:
+    image: mrinterop-api:prod
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: production
+    environment:
+      MRINTEROP_API_ADDR: 0.0.0.0:8765
+      MRINTEROP_PUBLIC_URL: ${MRINTEROP_PUBLIC_URL:-http://localhost:4567}
+      MRINTEROP_SMTP_HOST: ${MRINTEROP_SMTP_HOST:-}
+      MRINTEROP_SMTP_PORT: ${MRINTEROP_SMTP_PORT:-587}
+      MRINTEROP_MAIL_FROM: ${MRINTEROP_MAIL_FROM:-MrInterop <hello@mrinterop.local>}
+      MRINTEROP_SMTP_USER: ${MRINTEROP_SMTP_USER:-}
+      MRINTEROP_SMTP_PASSWORD: ${MRINTEROP_SMTP_PASSWORD:-}
+      MRINTEROP_ADMIN_EMAIL: ${MRINTEROP_ADMIN_EMAIL:-}
+      MRINTEROP_ADMIN_PASSWORD: ${MRINTEROP_ADMIN_PASSWORD:-}
+      MRINTEROP_ADMIN_NAME: ${MRINTEROP_ADMIN_NAME:-Admin}
+      MRINTEROP_MAX_UPLOAD_MB: ${MRINTEROP_MAX_UPLOAD_MB:-200}
+    ports:
+      - "${MRINTEROP_API_PORT:-8765}:8765"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8765/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+  docs:
+    image: mrinterop-docs:prod
+    build:
+      context: .
+      dockerfile: docs-site/Dockerfile
+      target: production
+    restart: unless-stopped
+
+  web:
+    image: mrinterop-viewer:prod
+    build:
+      context: .
+      dockerfile: viewer/Dockerfile
+      target: production
+      args:
+        MRINTEROP_API_URL: http://api:8765
+        MRINTEROP_MAX_UPLOAD_MB: ${MRINTEROP_MAX_UPLOAD_MB:-200}
+    environment:
+      MRINTEROP_API_URL: http://api:8765
+      MRINTEROP_DOCS_URL: http://docs:4568
+      MRINTEROP_MAX_UPLOAD_MB: ${MRINTEROP_MAX_UPLOAD_MB:-200}
+    ports:
+      - "${MRINTEROP_WEB_PORT:-4567}:4567"
+    depends_on:
+      api:
+        condition: service_healthy
+      docs:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  data:
+    name: ${MRINTEROP_PROD_DATA_VOLUME:-mrinterop-prod_data}

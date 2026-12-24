@@ -1,0 +1,164 @@
+---
+title: Revit to glTF
+description: Every field of the Revit mapping used by rvt-glb conversions.
+---
+
+The Revit mapping has six blocks. All of them are optional. This page covers
+the five used by glTF output. The sixth, `ifc`, is covered in
+[Revit to IFC](/docs/export-configuration/rvt-ifc).
+
+```json title="A complete example"
+{
+  "sections": { "views": false, "pages": false, "links": false },
+  "filter": {
+    "excludeCategories": ["Curtain Wall Mullions", "Furniture"],
+    "includeLevels": ["Level 1", "Level 2"],
+    "phases": ["Working Drawings"]
+  },
+  "hierarchy": { "groupBy": ["storey", "category"] },
+  "naming": { "element": "{type} [{id}]", "group": "{value} ({count})" },
+  "extras": {
+    "identity": ["uniqueId", "ifcGlobalId", "category", "level"],
+    "parameters": {
+      "mode": "filtered",
+      "includeGroups": ["Built-in", "Dimensions"],
+      "excludeNames": ["Built-in parameter *"],
+      "sources": ["Instance", "Type"],
+      "rename": { "Unconnected Height": "Height" },
+      "format": "flat"
+    },
+    "layers": true,
+    "relations": false
+  }
+}
+```
+
+## `sections`
+
+Which top-level parts of the document are written. Every section defaults to `true`.
+
+<TypeTable
+  type={{
+    elements: { type: 'boolean', default: 'true', description: 'Drawn elements (faces and lines), nested by hierarchy under the "Revit elements" root.' },
+    rooms: { type: 'boolean', default: 'true', description: 'A "Rooms" group with one floor-outline node per room.' },
+    views: { type: 'boolean', default: 'true', description: 'The project-browser view tree. Spatial views carry glTF cameras.' },
+    links: { type: 'boolean', default: 'true', description: 'Linked Revit and CAD files, one node per placement.' },
+    referenced: { type: 'boolean', default: 'true', description: 'Mesh-less nodes for every element the written ones refer to, such as types, levels, materials and phases.' },
+    lines: { type: 'boolean', default: 'true', description: 'Bare curves, such as model lines, as LINES primitives. When off, elements that only have lines are left out.' },
+    pages: { type: 'boolean', default: 'true', description: 'One node per partition page with its recovered strings.' },
+    documentMetadata: { type: 'boolean', default: 'true', description: 'BasicFileInfo, stream and schema inventory, PartAtom, history and external references on asset.extras.' },
+  }}
+/>
+
+## `filter`
+
+Include and exclude rules for drawn elements and rooms.
+
+<TypeTable
+  type={{
+    includeCategories: { type: 'string[]', default: '[]', description: 'Category names, or built-in category ids such as "-2000011".' },
+    excludeCategories: { type: 'string[]', default: '[]', description: 'Same values as includeCategories.' },
+    includeClasses: { type: 'string[]', default: '[]', description: 'Native Revit class names, such as "SWall" or "FamilyInstance".' },
+    excludeClasses: { type: 'string[]', default: '[]', description: 'Same values as includeClasses.' },
+    includeLevels: { type: 'string[]', default: '[]', description: 'Level names. "No level" matches elements without a storey.' },
+    excludeLevels: { type: 'string[]', default: '[]', description: 'Same values as includeLevels.' },
+    phases: { type: 'string[]', default: '[]', description: 'Created-phase names to keep. "(none)" matches elements without a phase.' },
+  }}
+/>
+
+How the rules combine:
+
+- An empty include list admits everything. An exclude always wins.
+- Names compare case-insensitively after trimming. Use `"(none)"` to match an
+  element without a category.
+- Rules are checked in the order category, class, level, phase. The first one
+  that fails is reported in the preview as `excludedBy`, for example
+  `"category 'Furniture' excluded"` or `"level 'Roof Line' not included"`.
+- Every value a filter can name is listed, with counts, in the file
+  inspection's [`facets`](/docs/data-model/application#rvt-inspection).
+
+## `hierarchy`
+
+<TypeTable
+  type={{
+    groupBy: { type: '("storey" | "category" | "class" | "family" | "type")[]', default: '["storey"]', description: 'Group nodes from outermost to innermost. Each key can appear once. An empty list puts every element directly under the root.' },
+  }}
+/>
+
+Elements with no value for a key are grouped under `"No level"` (storey) or
+`"(none)"` (other keys). Storey groups sort by level elevation, and the
+others sort by name with `"(none)"` last.
+
+## `naming`
+
+Templates for node names. Tokens are written in braces.
+
+<TypeTable
+  type={{
+    element: { type: 'string', default: '"{label}"', description: 'Element and room node names.' },
+    group: { type: 'string', default: '"{auto}"', description: 'Group node names.' },
+  }}
+/>
+
+| Element token | Value |
+| --- | --- |
+| `{label}` | `"<type or name> [<id>]"`, for example `SIP 202mm Wall - conc clad [198694]` |
+| `{id}` | Element id |
+| `{uniqueId}` | Revit UniqueId |
+| `{ifcGlobalId}` | IFC GlobalId |
+| `{name}`, `{type}`, `{family}` | The element's own name, type name and family name |
+| `{category}`, `{class}`, `{level}` | Category name, native class and storey name |
+
+| Group token | Value |
+| --- | --- |
+| `{auto}` | Storeys: `"Level 2 (3000 mm)"`. Other keys: `"<value> (<count>)"` |
+| `{key}` | The group key, such as `storey` |
+| `{value}` | The group value, such as `Level 2` |
+| `{count}` | Number of elements in the group |
+| `{elevation}` | The storey elevation, such as `3000 mm`. Storeys only |
+
+A token with no value renders empty. The separator before it (space, `-`, `:`,
+`|`, `/`, `,`, `·` or `_`) and any brackets left empty are removed. A name that
+ends up empty falls back to `{label}` or `{auto}`. Unknown tokens and
+unbalanced braces fail validation.
+
+## `extras`
+
+What each element node carries in its glTF `extras`. The keys are described
+in [glTF output](/docs/data-model/outputs#revit-gltf).
+
+<TypeTable
+  type={{
+    identity: { type: 'string[]', default: 'all 12 keys', description: 'Identity extras to keep, without the "rvt:" prefix: uniqueId, ifcGlobalId, class, type, category, categoryName, level, levelId, hostId, phaseCreated, phaseDemolished, elevation. rvt:elementId is always kept, because relations and the viewer resolve nodes by it.' },
+    parameters: { type: 'object', description: 'Which parameters to write, and how. See below.' },
+    layers: { type: 'boolean', default: 'true', description: "The type's compound layers, as extras.layers." },
+    relations: { type: 'boolean', default: 'true', description: 'Element references, as extras.relations.' },
+  }}
+/>
+
+### `extras.parameters`
+
+<TypeTable
+  type={{
+    mode: { type: '"all" | "none" | "filtered"', default: '"all"', description: 'The lists below apply only with "filtered".' },
+    includeGroups: { type: 'string[]', default: '[]', description: 'Parameter groups to keep, such as "Identity", "References", "Built-in", "Layers" or "Dimensions". Accepts * wildcards.' },
+    excludeGroups: { type: 'string[]', default: '[]', description: 'Parameter groups to drop. Accepts * wildcards.' },
+    includeNames: { type: 'string[]', default: '[]', description: 'Parameter names to keep. Accepts * wildcards.' },
+    excludeNames: { type: 'string[]', default: '[]', description: 'Parameter names to drop. Accepts * wildcards.' },
+    sources: { type: '("Element" | "Instance" | "Type")[]', default: '[]', description: 'Where the value comes from: a native field, the instance or its type. Empty keeps all.' },
+    rename: { type: 'Record<string, string>', default: '{}', description: 'Original parameter name to written name. Also applies in "all" mode.' },
+    format: { type: '"records" | "flat"', default: '"records"', description: 'records: extras.parameters = [{group, name, value, source, id, target?}], which the viewer reads. flat: one extras["p:<name>"] = value per parameter.' },
+  }}
+/>
+
+In `filtered` mode, a parameter is kept when no exclude rule matches it, and it
+matches every non-empty include list and `sources`. Wildcard matches ignore
+case. Every group and name in the file is listed in the inspection facets
+`paramGroups` and `paramNames`.
+
+## Options outside the mapping
+
+The CLI also has flags that are not part of a mapping: `--no-geometry`,
+`--no-cube` (do not add a labelled cube when no geometry is found) and
+`--max-strings` (default 256). Project conversions always use
+the defaults.

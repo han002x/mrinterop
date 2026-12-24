@@ -1,0 +1,180 @@
+---
+title: Output formats
+description: The structure of the Revit GLB, the IFC4 file and the DWG GLB, and every metadata key they carry.
+---
+
+## Revit glTF
+
+An `rvt-glb` output is a single binary glTF 2.0 file in metres with Y up. It
+uses no glTF extensions. Revit data travels in `extras`, on the asset and on
+nodes.
+
+### Scene
+
+With the default mapping, the scene's top-level nodes are:
+
+| Node | Section | Contents |
+| --- | --- | --- |
+| `Revit elements (497 elements, 21040 faces, 20083 colored)` | `elements` | Element nodes, nested by [`hierarchy.groupBy`](/docs/export-configuration/rvt-gltf#hierarchy). Storey groups carry `rvt:level`, `rvt:levelId` and `rvt:elevation` |
+| `Rooms (14)` | `rooms` | One node per room with a floor-outline mesh 5 mm above the floor |
+| `Views (44)` | `views` | Project-browser groups, such as `3D Views (7)`, each with one node per view. Spatial views carry a glTF `camera` |
+| `Linked files` | `links` | One node per link type, then one per placement. The node `matrix` is the placement |
+| `Referenced elements (799)` | `referenced` | Mesh-less nodes for types, levels, materials, phases and other elements that written nodes refer to, grouped by class |
+| `RVT Model` | `pages` | One node per partition page, with recovered strings as `s0000`, `s0001`, … |
+
+An element node is named by [`naming.element`](/docs/export-configuration/rvt-gltf#naming)
+and has one child mesh node per resolved colour. Materials are named
+`rvt-mat-<rrggbb>`, or `rvt-default` when no colour resolves.
+
+<Callout type="warn" title="Placeholder cube">
+  With the default `placeholderCube` option, `RVT Model` also holds
+  `origin-marker (placeholder; no geometry recovered)`. The check only counts
+  legacy box and surface geometry, so the cube is added even when B-rep faces
+  were exported.
+</Callout>
+
+### Node extras
+
+Every scalar extra is a **string**. Record lists are arrays of string maps.
+
+| Key | On | Value |
+| --- | --- | --- |
+| `rvt:elementId` | elements, rooms, views, referenced | Element id. Always written |
+| `rvt:uniqueId`, `rvt:ifcGlobalId` | same | Stable identifiers |
+| `rvt:class` | same | Native class, such as `SWall` or `DBView3d` |
+| `rvt:type` | elements | Type name |
+| `rvt:category`, `rvt:categoryName` | elements | Built-in category id (`"-2000011"`) and name (`"Walls"`) |
+| `rvt:level`, `rvt:levelId`, `rvt:elevation` | elements, rooms, storey groups | Storey name, id and elevation |
+| `rvt:hostId` | hosted elements | Host element id, such as a door's wall |
+| `rvt:phaseCreated`, `rvt:phaseDemolished` | elements | Phase names |
+| `rvt:kind` | rooms, views, groups | `room`, `view` or a group kind |
+| `rvt:roomStatus` | rooms | `Placed`, `Not Enclosed` or `Not Placed` |
+| `rvt:viewKind`, `rvt:sheetNumber` | views | View type, such as `3D View`, and a sheet's number |
+| `rvt:camera` | spatial views | `eye; forward; up` in glTF coordinates: the eye in metres, then unit forward and up vectors |
+| `rvt:frustum` | perspective views | The off-centre frustum as `left right bottom top`, each the crop edge divided by the projection distance |
+| `rvt:cropActive`, `rvt:farClipActive` | spatial views | `"true"` / `"false"`: whether Crop View and Far Clipping are on. When off, the camera is framed on the whole model (inside any section box) instead |
+| `rvt:scale`, `rvt:template` | views | Scale denominator (`"100"` for 1 : 100) and the applied view template's id |
+| `rvt:hiddenElements`, `rvt:hiddenCategories` | every view | Space-separated element ids hidden in the view (they match `rvt:elementId`) and category ids switched off (built-in ids match `rvt:category`). The view's own settings; a template's are not merged in |
+| `rvt:excluded` | every view | Category groups switched off: `models`, `annotations`, `imports`, `analytical` |
+| `rvt:visibilityIssues` | views | Present when the visibility settings did not fully decode |
+| `rvt:target` | 3D views | Orbit target, `x,y,z` in metres |
+| `rvt:viewRange` | plans | `cut top bottom depth` elevations in metres, or `unlimited` |
+| `rvt:clipPlanes` | spatial views | `[{ role, point, normal, min?, max? }]`. The normal points into the kept half-space. Roles: `cut` and `depth` (plans), `near` (a section's or elevation's cutter), `front` and `jog` (stepped sections, with the face's `min` / `max` corners; a front applies only across its face, a jog only separates two fronts), `far` (Far Clipping on) |
+| `rvt:sectionBox` | 3D views with a section box | `centre; axisX; axisY; axisZ; halfExtents` in metres and unit axes |
+| `rvt:nonGraphic` | referenced elements, views | `"true"` for nodes without geometry |
+| `parameters` | elements, rooms, views, referenced | `[{ group, name, value, source, id, target? }]`. With `format: "flat"`, one `p:<name>` key per parameter instead |
+| `layers` | elements with compound types | `[{ function, core, material, materialId, thickness, color }]` |
+| `relations` | elements, rooms, views, referenced | `[{ relation, field, target }]`. `target` is another node's `rvt:elementId` |
+
+The identity keys an element node carries are chosen by
+[`extras.identity`](/docs/export-configuration/rvt-gltf#extras). Parameters,
+layers and relations come from the Revit document.
+
+### Asset extras
+
+With `sections.documentMetadata`, `asset.extras` holds document metadata,
+keyed with dots:
+
+| Key prefix | Source |
+| --- | --- |
+| `rvt.meta.*` | `BasicFileInfo`: Revit version, build, worksharing, document GUID, … |
+| `rvt.Project Information.*`, `rvt.partAtom` | `PartAtom`: project information, or family types for a family file |
+| `rvt.history.*` | `Global/History` GUIDs and upgrade versions |
+| `rvt.link.<n>` | `TransmissionData`: external references, such as links and keynote tables |
+| `rvt.phases` | Phase names in project order, joined with `;` |
+| `rvt.schema.*`, `rvt.streams` | Class dictionary and stream inventory |
+
+## Revit IFC4
+
+An `rvt-ifc` output is an IFC4 STEP physical file (`ISO-10303-21`). The header
+uses a fixed timestamp, so the same input and mapping always give the same
+bytes.
+
+### Structure
+
+<Mermaid
+  chart={`flowchart TB
+    p["IfcProject<br/>ifc.projectName · RVT_Document pset"] --> s["IfcSite"] --> b["IfcBuilding"]
+    b --> st["IfcBuildingStorey<br/>one per level"]
+    st --> e["IfcWall · IfcDoor · … · IfcBuildingElementProxy<br/>Name = naming.element · Tag = element id"]
+    st --> sp["IfcSpace<br/>one per room"]
+    b --> u["Elements and rooms without a storey"]
+    e --> ps["IfcPropertySet × n<br/>via IfcRelDefinesByProperties"]
+    e --> g["IfcTriangulatedFaceSet · IfcPolyline<br/>IfcStyledItem colours"]`}
+/>
+
+- Units are SI: metres, square metres, cubic metres and radians. Geometry keeps
+  Revit's Z-up world coordinates, scaled to metres.
+- Elements are contained in their storey through
+  `IfcRelContainedInSpatialStructure`. Spaces are aggregated under the same
+  parent.
+- Each element's class comes from the [class rules](/docs/export-configuration/rvt-ifc#ifc-classes).
+  Proxies keep the Revit category or native class in `ObjectType`.
+- Saved faces become `IfcTriangulatedFaceSet` (marked open, because the decoder
+  cannot prove a closed solid), and model curves become `IfcPolyline` in an
+  `IfcGeometricCurveSet`. Colours become `IfcSurfaceStyle` with transparency.
+- Element and storey GlobalIds are kept from the document. Missing or duplicate
+  ones are replaced by UUIDv5-derived ids, scoped to the document, and counted
+  in `generatedGlobalIds`.
+- Property sets are named `RVT_<source>_<group>` (for example
+  `RVT_Instance_Built-in` or `RVT_Type_Layers`), or as your
+  [property rules](/docs/export-configuration/rvt-ifc#property-mappings) say.
+
+### Not reconstructed
+
+This is an export of the saved graphics the decoder reads. It is not
+equivalent to Revit's own IFC exporter. Parametric solids, openings and
+fillings, material layer sets, IFC type objects, design options, linked-model
+contents and georeferencing are not written. Host and type data can still
+appear as properties. Check the [conversion stats](/docs/data-model/application#conversion-result)
+for every file, and validate
+it with a tool such as IfcOpenShell.
+
+## DWG glTF
+
+A `dwg-glb` output is the prepared GLB, remapped. Nodes are nested under
+`Drawing` by [`groupBy`](/docs/export-configuration/dwg-gltf#hierarchy-and-names).
+Each drawing object is one node, and block contents appear as their own nodes
+with an `instancePath`.
+
+### Node extras
+
+```json title="An LwPolyline node"
+{
+  "name": "LwPolyline [38E43C]",
+  "extras": {
+    "dwg:handle": "38E43C",
+    "dwg:class": "LwPolyline",
+    "dwg:layer": "UTILITY-DUCT",
+    "dwg:status": "decoded",
+    "dwg:instancePath": [],
+    "dwg:appearance": { "thickness": 0.0, "constant_width": 0.3, "linetype": "Continuous",
+                        "line_weight": "ByLayer", "transparency": "by_layer" },
+    "property_sets": { "META": { "DESC": "", "GRADE": "" } },
+    "parameters": [{ "group": "META", "name": "DESC", "value": "", "source": "instance" }]
+  }
+}
+```
+
+| Key | Value |
+| --- | --- |
+| `dwg:handle` | Object handle, hex |
+| `dwg:class` | Object class, such as `LwPolyline`, `Insert`, `MText`, `Hatch` or `AttributeEntity` |
+| `dwg:layer` | Layer name |
+| `dwg:status` | Decode status, such as `decoded` |
+| `dwg:instancePath` | Block insert path for objects inside blocks, such as `["38E893[0,0]"]`. Empty at the top level |
+| `dwg:appearance` | `thickness`, `constant_width`, `linetype`, `line_weight` and `transparency` |
+| `dwg:tag` | Attribute tag, on `AttributeEntity` |
+| `dwg:rawText`, `dwg:plainText`, `dwg:fonts` | Text objects: the source formatting codes, the plain text and the fonts used |
+| `dwg:geometry` | `"not rendered"` for objects whose geometry the converter does not draw |
+| `property_sets`, `parameters` | Attached data, as sets and as records |
+
+### Asset extras
+
+| Key | Value |
+| --- | --- |
+| `dwg:version` | DWG version code, such as `AC1032` |
+| `dwg:units`, `dwg:metersPerUnit` | Drawing unit code, and its scale to metres |
+| `dwg:sourceOrigin` | The point, in drawing units, subtracted from every coordinate. By default the centre of the drawing extents |
+| `dwg:axisMapping` | `["x", "z", "-y"]`: how drawing axes map to glTF |
+| `dwg:sourceCoverage`, `dwg:conversion`, `dwg:summary` | Decode coverage, converter statistics and summary information. Removed when `documentMetadata` is `false` |

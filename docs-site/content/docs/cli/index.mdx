@@ -1,0 +1,137 @@
+---
+title: Command line
+description: The mrinterop binary — commands, global flags, exit codes and the JSON result envelope.
+---
+
+`mrinterop` is one binary for the Revit and DWG parsers. It reads `.rvt`,
+`.rfa`, `.rte`, `.rft` and `.dwg` files without Autodesk software, prints
+summaries, queries elements or entities, and writes GLB, IFC, SVG, CSV and
+JSON. `mrinterop --help` and `mrinterop <command> --help` print the flags.
+
+Install it from npm on Linux x64 with glibc:
+
+```sh
+npm install --global mrinterop-cli
+```
+
+The input is a positional path. `--input` is a hidden alias, so older
+`--input … --output …` invocations still work. `-o` / `--output` names the
+output; `-` is standard output. When `-o` is omitted, a file command writes
+next to the input, with that command's extension. Commands never prompt and
+do not colour their output.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `inspect <file>` | Detect the format and print a summary. Header first, then the extension |
+| `capabilities` | List formats, routes, commands, flags, codes and schemas |
+| `version` | Print component and schema versions |
+| `rvt …` | [Revit commands](/docs/cli/revit): `info`, `inspect`, `query`, `gltf`, `ifc`, `plan`, `schedule` |
+| `dwg …` | [DWG commands](/docs/cli/dwg): `parse`, `aec`, `gltf`, `inspect`, `query` |
+| `convert <file> -o <output>` | [Pick the command](/docs/cli/convert) from the header and the output name |
+
+`capabilities` and `version` are useful with `--json`. `capabilities --json`
+is the machine-readable list of every flag, default and allowed value; its
+schema is `mrinterop-cli/schemas/capabilities.v1.schema.json`.
+
+```sh
+mrinterop inspect model.rvt
+mrinterop rvt query model.rvt --category Walls --limit 20
+mrinterop dwg gltf plan.dwg -o plan.glb
+mrinterop convert plan.dwg -o plan.glb
+mrinterop capabilities --json
+```
+
+<Cards>
+  <Card title="Revit" href="/docs/cli/revit" description="info, inspect, query, glTF, IFC, floor plans and schedules." />
+  <Card title="DWG" href="/docs/cli/dwg" description="Drawing JSON, AEC properties, glTF, inspect and query." />
+  <Card title="convert" href="/docs/cli/convert" description="One command that routes on the file header and the output extension." />
+</Cards>
+
+## Global flags
+
+These flags apply to every command, including `convert`.
+
+| Flag | Result |
+| --- | --- |
+| `--json` | Print one result envelope instead of prose. See below |
+| `--strict` | Exit 3 when the output is incomplete. Without it, incomplete output still exits 0 |
+| `--no-clobber` | Refuse to replace an existing output file (`E_OUTPUT_EXISTS`), before any work |
+| `-h`, `--help` | Print usage and exit 2 |
+| `-V`, `--version` | Print `mrinterop`, `rvt` and `mrinterop-dwg` versions and exit. This is not the `version` subcommand |
+
+Unknown flags are rejected. A usage error exits 2.
+
+An output is incomplete when records or elements were failed, partial, opaque
+or skipped. `dwg inspect` is narrower: only failed records make that summary
+incomplete. With `--json`, incomplete output has `"status": "incomplete"`
+either way. Check `status` when a lossy result must not pass unnoticed, or
+pass `--strict` to fail the process.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success, including incomplete output without `--strict` |
+| 1 | Failure. With `--json`, `error.code` says which |
+| 2 | Usage error: unknown flag, bad value, or a `convert` route that does not fit |
+| 3 | Incomplete output, and only when `--strict` is set |
+
+## JSON envelope
+
+With `--json`, the command prints exactly one object. The schema is
+`mrinterop-cli/schemas/result.v1.schema.json`.
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "dwg gltf",
+  "status": "ok",
+  "exitCode": 0,
+  "input": { "path": "plan.dwg" },
+  "outputs": [{ "path": "plan.glb", "bytes": 123456, "format": "glb" }],
+  "stats": {},
+  "diagnostics": [],
+  "warnings": [],
+  "error": null,
+  "data": null
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `ok`, `incomplete` or `error` |
+| `outputs` | Every file the command wrote. Trust this list |
+| `diagnostics` | All of them. Human mode cuts the list short; JSON does not |
+| `data` | The payload for `inspect`, `query`, `rvt info`, `capabilities` and `version`. `null` for a conversion |
+| `error` | `null`, or `code`, `message` and `details` |
+
+When the command's own data goes to standard output — `-o -`,
+`rvt info --decode`, or `query --format ndjson` — that data occupies stdout
+and the envelope moves to stderr. Otherwise stdout holds only the envelope
+and stderr is empty.
+
+Payload schemas are in `mrinterop-cli/schemas/`.
+
+## Error codes
+
+Branch on `error.code`, not on `error.message`. For `E_USAGE`, `details` has
+`kind`, `argument` and `validValues`.
+
+| Code | When |
+| --- | --- |
+| `E_USAGE` | Bad flag, bad value, or a route that does not fit |
+| `E_NOT_FOUND` | Input, or a named stream, does not exist |
+| `E_PERMISSION` | The file cannot be read or written |
+| `E_UNSUPPORTED_FORMAT` | Not a Revit or DWG file |
+| `E_UNSUPPORTED_VERSION` | A DWG release the parser does not read |
+| `E_CORRUPT` | The file or a stream cannot be decoded |
+| `E_OUTPUT_EXISTS` | `--no-clobber` and the output already exists |
+| `E_SAME_FILE` | Input and output are the same file |
+| `E_IO` | Any other read or write failure |
+| `E_INTERNAL` | A failure that is not one of the above |
+
+The agent-oriented contract, including recipes, is
+`mrinterop-cli/skill/SKILL.md`. This section is the same contract, written
+for the documentation site.

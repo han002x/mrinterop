@@ -1,0 +1,87 @@
+---
+title: convert
+description: How mrinterop convert picks a command from the file header and the output name.
+---
+
+`convert` runs one of the [Revit](/docs/cli/revit) or [DWG](/docs/cli/dwg)
+commands. The result is the same as calling that command directly.
+
+```text
+mrinterop convert <file> -o <output> [flags for the chosen command]
+```
+
+`-o` / `--output` is required. Its name picks the command. Flags that do not
+belong to that command are rejected with exit 2.
+
+## Detection
+
+`convert` reads the first eight bytes and does not fall back to the extension:
+
+| Header | Format |
+| --- | --- |
+| OLE compound file (`D0 CF 11 E0 A1 B1 1A E1`) | Revit |
+| Starts with `AC10` | DWG |
+| Anything else | `E_UNSUPPORTED_FORMAT` |
+
+`inspect` is different: if the header is neither, it uses the extension
+(`.rvt`, `.rfa`, `.rte`, `.rft`, `.dwg`).
+
+## Routes
+
+The output file name is matched case-insensitively. `.aec.json` is tested
+before `.json`.
+
+| Input | Output | Runs |
+| --- | --- | --- |
+| Revit | `.glb` | `rvt gltf` |
+| Revit | `.ifc` | `rvt ifc` |
+| Revit | `.svg`, or an existing folder | `rvt plan` |
+| Revit | `.csv` | `rvt schedule` |
+| DWG | `.glb` | `dwg gltf` |
+| DWG | `.aec.json` | `dwg aec` |
+| DWG | `.json` | `dwg parse` |
+
+A Revit file that is not one of those outputs fails with "a Revit file
+converts to .glb, .ifc, .svg or .csv". A DWG file fails with "a DWG file
+converts to .glb, .json or .aec.json". DWG to IFC is not supported.
+
+An `.svg` path needs `--level`, because one file is one storey. An existing
+output folder receives one SVG per storey and does not need `--level`. A
+folder that does not exist yet is not a folder route: give it a `.svg` name
+and `--level`, or create the folder first.
+
+```sh
+mrinterop convert model.rvt -o model.glb
+mrinterop convert model.rvt -o model.ifc --mapping mapping.json
+mrinterop convert model.rvt -o plans
+mrinterop convert model.rvt -o level-1.svg --level "Level 1"
+mrinterop convert plan.dwg -o plan.glb --origin source
+mrinterop convert plan.dwg -o plan.aec.json
+mrinterop convert plan.dwg -o plan.json
+```
+
+The `plans` path in the third example must already exist. Otherwise `convert`
+does not treat it as a folder.
+
+## Flags
+
+Global flags (`--json`, `--strict`, `--no-clobber`) apply to every route.
+The rest are accepted only by the command that route runs.
+
+| Flags | Allowed on |
+| --- | --- |
+| `--mapping`, `--no-geometry` | Revit `.glb` and `.ifc` |
+| `--no-pages`, `--no-cube`, `--max-strings` | Revit `.glb` only |
+| `--level`, `--cut`, `--scale` | Revit `.svg` or an existing plan folder |
+| `--rooms`, `--sheets`, `--category`, `--no-bom` | Revit `.csv` |
+| `--font-dir`, `--meters-per-unit`, `--curve-tolerance-m`, `--origin` | DWG `.glb` |
+
+`--rooms`, `--sheets` and `--category` remain mutually exclusive. Plan flags
+on a non-SVG route, and schedule flags on a non-CSV route, are usage errors.
+
+<Callout type="warn" title="No DWG mapping flag">
+  `--mapping` is a Revit flag. A DWG conversion from this command is the
+  native `dwg gltf`, `dwg parse` or `dwg aec` export. The viewer's DWG mapping
+  is applied later, by the application. See
+  [DWG to glTF](/docs/export-configuration/dwg-gltf).
+</Callout>

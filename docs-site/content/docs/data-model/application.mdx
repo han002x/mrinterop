@@ -1,0 +1,242 @@
+---
+title: Application data
+description: Users, projects, source files, configurations and conversion runs as stored by mrinterop-server and returned by the API.
+---
+
+`mrinterop-server` keeps its records in SQLite at
+`$MRINTEROP_DATA_DIR/application.sqlite3`, and file contents in directories
+next to it. Projects, files, configurations and runs are stored as JSON
+documents, and the API returns those documents as they are stored. All
+timestamps are Unix **seconds**.
+
+## Entities
+
+<Mermaid
+  chart={`erDiagram
+    USER ||--o{ SESSION : "signs in with"
+    USER ||--o{ TOKEN : "verifies / resets with"
+    USER ||--o{ PROJECT : owns
+    PROJECT ||--o{ SOURCE_FILE : contains
+    PROJECT ||--o{ CONFIGURATION : contains
+    PROJECT ||--o{ CONVERSION : contains
+    CONFIGURATION ||--|{ REVISION : "revisions[]"
+    CONVERSION }o--|| SOURCE_FILE : fileId
+    CONVERSION }o--o| REVISION : "configuration.id + revision"`}
+/>
+
+### Tables
+
+| Table | Columns | Holds |
+| --- | --- | --- |
+| `users` | `id`, `email` (unique), `name`, `password` (Argon2 hash), `verified`, `is_admin` | Accounts |
+| `sessions` | `hash`, `user_id`, `expires` | SHA-256 of each session cookie, valid 7 days |
+| `tokens` | `hash`, `user_id`, `kind` (`verify` or `reset`), `expires` | Email link tokens |
+| `projects` | `id`, `owner`, `data` | `Project` JSON |
+| `resources` | `id`, `project`, `kind` (`file`, `config` or `run`), `data` | `SourceFile`, `Configuration` and `Conversion` JSON |
+| `throttle` | `key`, `count`, `expires` | Auth rate-limit counters |
+
+The schema version is kept in `PRAGMA user_version` (currently `2`). Tables
+are created and migrated when the server starts.
+
+## `Project`
+
+<TypeTable
+  type={{
+    id: { type: 'string', description: 'UUID.', required: true },
+    name: { type: 'string', description: '1 to 120 bytes.', required: true },
+    createdAt: { type: 'number', description: 'Unix seconds.', required: true },
+    files: { type: 'SourceFile[]', description: 'Only in GET /api/projects/{project}, newest first.' },
+    configurations: { type: 'Configuration[]', description: 'Only in GET /api/projects/{project}, newest first.' },
+    conversions: { type: 'Conversion[]', description: 'Only in GET /api/projects/{project}, newest first.' },
+  }}
+/>
+
+## `SourceFile`
+
+<TypeTable
+  type={{
+    id: { type: 'string', description: 'UUID.', required: true },
+    name: { type: 'string', description: 'The uploaded file name, without directories.', required: true },
+    size: { type: 'number', description: 'Bytes.', required: true },
+    source: { type: '"rvt" | "dwg"', description: 'From the extension.', required: true },
+    status: { type: '"queued" | "running" | "ready" | "failed"', description: 'Preparation state.', required: true },
+    createdAt: { type: 'number', description: 'Upload time.', required: true },
+    startedAt: { type: 'number', description: 'When preparation started.' },
+    finishedAt: { type: 'number', description: 'When preparation finished.' },
+    error: { type: 'string', description: 'User-facing reason, when failed.' },
+    inspection: { type: 'object', description: 'Set when ready. RVT: { file, facets, summary }. DWG: { name, source: "dwg" }.' },
+  }}
+/>
+
+<Mermaid
+  chart={`stateDiagram-v2
+    [*] --> queued: upload
+    queued --> running: worker picks it up
+    running --> ready: decoded
+    running --> failed: error, timeout, guard stop or restart
+    failed --> queued: POST …/retry`}
+/>
+
+### RVT inspection
+
+`inspection` for a Revit file is the same object for the life of the file:
+
+<TypeTable
+  type={{
+    file: { type: 'FileInfo', description: 'fileId, name, size, revitVersion (such as 2026), build, author, metadata (BasicFileInfo key/value pairs), counts and loadMs (decode time).', required: true },
+    'file.counts': { type: 'object', description: 'elements, faces, lines, rooms, levels, views and links in the decoded model.', required: true },
+    facets: { type: 'Facets', description: 'Every value a filter or parameter list can name, with counts: categories, classes, families, types, levels, phases, paramGroups and paramNames. Each entry is { value, count, detail? }. detail is a category id or a level elevation.', required: true },
+    summary: { type: 'Summary', description: 'The default mapping summary. See mapped rows below.', required: true },
+  }}
+/>
+
+```json title="Bundled sample project (abridged)"
+{
+  "file": { "name": "racbasicsampleproject.rvt", "size": 19759104, "revitVersion": 2026,
+            "build": "20250227_1515(x64)", "loadMs": 3325,
+            "counts": { "elements": 497, "faces": 21040, "lines": 74, "rooms": 14, "levels": 6, "views": 44, "links": 0 } },
+  "facets": {
+    "categories": [{ "value": "Curtain Wall Mullions", "count": 144, "detail": "-2000171" }, { "value": "Walls", "count": 60, "detail": "-2000011" }],
+    "levels": [{ "value": "Foundation", "count": 15, "detail": "-800 mm" }, { "value": "Level 1", "count": 305, "detail": "0 mm" }],
+    "paramGroups": [{ "value": "Identity", "count": 2827 }, { "value": "Built-in", "count": 1322 }]
+  },
+  "summary": { "elementsTotal": 497, "elementsIncluded": 497, "roomsTotal": 14, "roomsIncluded": 14, "…": "…" }
+}
+```
+
+## `Configuration`
+
+<TypeTable
+  type={{
+    id: { type: 'string', description: 'UUID.', required: true },
+    name: { type: 'string', description: 'Name of the latest save.', required: true },
+    kind: { type: '"rvt-glb" | "rvt-ifc" | "dwg-glb"', description: 'Fixed at creation.', required: true },
+    revision: { type: 'number', description: 'Latest revision number. Equals revisions.length.', required: true },
+    mapping: { type: 'object', description: 'Latest revision mapping.', required: true },
+    revisions: { type: '{ revision, mapping, createdAt }[]', description: 'Every revision, oldest first. Never edited.', required: true },
+  }}
+/>
+
+Mappings are stored as sent. Revit defaults are applied when a mapping is
+used, so a stored mapping stays short. See
+[export configuration](/docs/export-configuration).
+
+## `Conversion`
+
+<TypeTable
+  type={{
+    id: { type: 'string', description: 'UUID.', required: true },
+    fileId: { type: 'string', description: 'The converted SourceFile.', required: true },
+    sourceName: { type: 'string', description: 'The source file name.', required: true },
+    kind: { type: '"rvt-glb" | "rvt-ifc" | "dwg-glb"', required: true, description: 'Conversion kind.' },
+    mapping: { type: 'object', description: 'A copy of the mapping used.', required: true },
+    configuration: { type: '{ id?, name, revision? }', description: 'Which configuration revision was used, or { name: "Default configuration" }.', required: true },
+    status: { type: '"queued" | "running" | "succeeded" | "failed"', required: true, description: 'Run state.' },
+    createdAt: { type: 'number', required: true, description: 'Request time.' },
+    startedAt: { type: 'number', description: 'When the worker started.' },
+    finishedAt: { type: 'number', description: 'When the worker finished.' },
+    error: { type: 'string', description: 'User-facing reason, when failed.' },
+    result: { type: 'ConversionResult', description: 'Set when succeeded.' },
+  }}
+/>
+
+Retrying a failed run creates a new `Conversion` with a new id. It keeps the
+file, kind, mapping and configuration of the failed run.
+
+### Conversion result
+
+<TypeTable
+  type={{
+    jobId: { type: 'string', description: 'Names the stored output file.', required: true },
+    url: { type: 'string', description: '/api/projects/{project}/conversions/{run}/output', required: true },
+    bytes: { type: 'number', description: 'Output size.', required: true },
+    sourceName: { type: 'string', description: 'The source file name.', required: true },
+    stats: { type: 'object', description: 'Exporter statistics. Empty for DWG.', required: true },
+    format: { type: '"glb" | "ifc"', description: 'Revit runs only.' },
+    fileId: { type: 'string', description: 'Revit runs only.' },
+    ms: { type: 'number', description: 'Conversion time. Revit runs only.' },
+  }}
+/>
+
+<Tabs items={['rvt-glb stats', 'rvt-ifc stats']}>
+<Tab value="rvt-glb stats">
+| Field | Sample | Meaning |
+| --- | --- | --- |
+| `elements`, `elementsWithParameters` | 497, 497 | Element nodes written, and how many had a decodable element record |
+| `brepFaces`, `brepTriangles` | 21040, 471351 | Saved faces tessellated, and their triangles |
+| `coloredFaces`, `materials` | 20083, 174 | Faces with a resolved material colour, and document materials |
+| `hiddenCategoryFaces`, `hiddenElementFaces` | 80, 1031 | Faces dropped by hidden subcategory, or because they belong to types, rooms or analytical elements |
+| `lineElements`, `lineSegments` | 11, 616 | Elements with bare curves (model lines, room separation lines, contours), and their segments |
+| `rooms`, `roomsUnbounded` | 14, 0 | Placed, enclosed rooms with a floor outline, and rooms written mesh-less because they are not placed or not enclosed |
+| `views`, `viewCameras` | 44, 22 | View nodes (templates included), and those with a glTF camera |
+| `linkTypes`, `linkInstances` | 0, 0 | Linked files and placements |
+| `referencedElements`, `relations` | 799, 5248 | Mesh-less referenced nodes, and relation records |
+| `nodes` | 3129 | glTF nodes in total |
+| `partitions`, `pages`, `strings`, `schemaClasses` | 1, 1156, 174862, 4291 | Container inventory |
+| `boxes`, `surfaces`, `triangles` | 0, 0, 0 | Legacy bounding-box and sketch-surface geometry |
+</Tab>
+<Tab value="rvt-ifc stats">
+| Field | Sample | Meaning |
+| --- | --- | --- |
+| `decodedElements` | 497 | Drawn elements decoded, before filters |
+| `elements`, `proxies` | 60, 0 | Products written, and how many are `IfcBuildingElementProxy` |
+| `rooms`, `storeys` | 0, 6 | `IfcSpace` and `IfcBuildingStorey` entities |
+| `triangles`, `lineSegments` | 1970, 0 | Geometry written |
+| `elementsWithoutGeometry`, `roomsWithoutGeometry` | 0, 0 | Products without a representation |
+| `invalidFaces`, `invalidLines` | 0, 0 | Malformed input skipped |
+| `generatedGlobalIds` | 0 | GlobalIds derived because the document had none or duplicates |
+| `properties` | 1221 | Property values written |
+
+The sample is the bundled project with `filter.includeCategories: ["Walls"]`,
+which also leaves rooms out.
+</Tab>
+</Tabs>
+
+## Mapped rows
+
+The preview endpoint returns one row per drawn element or room. The rows are
+computed from a file and a mapping, and are never stored.
+
+<TypeTable
+  type={{
+    kind: { type: '"element" | "room"', required: true, description: 'Row type.' },
+    id: { type: 'number', required: true, description: 'Element id.' },
+    'uniqueId / ifcGlobalId': { type: 'string | null', description: 'Stable identifiers.' },
+    'name / type / family': { type: 'string | null', description: 'Own name, type name and family name.' },
+    'category / categoryId': { type: 'string | null, number | null', description: 'Category name and built-in id.' },
+    class: { type: 'string', required: true, description: 'Native Revit class, such as SWall.' },
+    'level / levelId': { type: 'string | null, number | null', description: 'Storey.' },
+    phaseCreated: { type: 'string | null', description: 'Created phase name.' },
+    included: { type: 'boolean', required: true, description: 'Whether the mapping writes it.' },
+    excludedBy: { type: 'string | null', description: "The rule that excluded it, such as \"category 'Walls' not included\"." },
+    targetPath: { type: 'string[]', required: true, description: 'Names of the nodes from the scene root down to the parent. Empty when excluded.' },
+    nodeName: { type: 'string', required: true, description: 'The node name the template produces.' },
+    'faces / lines / materials': { type: 'number', required: true, description: 'Triangulated faces, line segments and distinct glTF materials.' },
+    'ifcClass / ifcPropertyCount': { type: 'string, number', description: 'With format=ifc only.' },
+  }}
+/>
+
+`summary` counts `elementsTotal`, `elementsIncluded`, `roomsTotal`,
+`roomsIncluded`, `facesIncluded`, `groups`, `views`, `links` and `referenced`,
+and `excludedBy` maps each rule to its count. `tree` outlines the output as
+`{ name, kind: "section" | "group", count, children }` nodes.
+
+## Storage layout
+
+SQLite holds application records in `MRINTEROP_DATA_DIR/application.sqlite3`.
+By default, project artifacts are stored under `MRINTEROP_DATA_DIR`, using each
+key below as a relative path. An API built with the optional `seaweedfs`
+feature can store the same keys in a SeaweedFS bucket instead
+(`MRINTEROP_STORAGE=seaweedfs`, or `compose.seaweedfs.yaml` in Compose).
+
+| Key | Contents |
+| --- | --- |
+| `uploads/{file}.rvt` | Uploaded bytes for DWG and RVT-family sources |
+| `uploads/{file}.json` | Original filename |
+| `prepared/{file}.glb` | Prepared DWG GLB |
+| `outputs/{jobId}.glb` or `outputs/{jobId}.ifc` | Conversion output |
+| `outputs/{jobId}.json` | Output metadata and stats |
+| `conversions/{id}.log` | Worker log for a file or run |
+
+File processors use temporary local copies. Project, file, and run deletion
+removes their SQLite records and queues deletion of associated artifacts.
