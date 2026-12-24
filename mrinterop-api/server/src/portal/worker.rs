@@ -1,4 +1,4 @@
-//! Durable background conversion queue, recovery, and resource-guarded worker.
+//! Durable background conversion queue and recovery.
 
 use super::db::{db, pending_deletes, purge_objects, put, resource};
 use super::{bad, internal, missing, now, text, Result};
@@ -75,7 +75,7 @@ impl Drop for GuardProcess {
         #[cfg(unix)]
         if let Some(pid) = self.0.id() {
             unsafe {
-                libc::kill(pid as i32, libc::SIGTERM);
+                libc::kill(-(pid as i32), libc::SIGTERM);
             }
         }
         #[cfg(not(unix))]
@@ -118,7 +118,7 @@ async fn tick(st: &Shared) -> Result<()> {
         Err(error) => {
             tracing::warn!(key, ?error, "processing failed");
             job["status"] = json!("failed");
-            job["error"] = json!("Processing failed or exceeded its resource/time limit. Check the source and mapping, then retry.");
+            job["error"] = json!("Processing failed or exceeded its time limit. Check the source and mapping, then retry.");
         }
     }
     job["finishedAt"] = json!(now());
@@ -180,7 +180,9 @@ async fn process(st: &Shared, key: &str, kind: &str, job: &Value) -> Result<Valu
 
 async fn guarded_worker(st: &Shared, key: &str, scratch: &Path, log_path: &Path) -> Result<()> {
     let log = std::fs::File::create(log_path).map_err(internal)?;
-    let mut command = tokio::process::Command::new("python3");
+    let mut command = tokio::process::Command::new(std::env::current_exe().map_err(internal)?);
+    #[cfg(unix)]
+    command.process_group(0);
     #[cfg(target_os = "linux")]
     unsafe {
         command.pre_exec(|| {
@@ -191,13 +193,6 @@ async fn guarded_worker(st: &Shared, key: &str, scratch: &Path, log_path: &Path)
         });
     }
     let child = command
-        .arg(root().join("scripts/with_resource_reserve.py"))
-        .arg("--storage")
-        .arg(scratch)
-        .arg("--storage")
-        .arg(&st.data)
-        .arg("--")
-        .arg(std::env::current_exe().map_err(internal)?)
         .args(["--portal-worker", key])
         .arg(scratch)
         .env("MRINTEROP_DATA_DIR", &st.data)
@@ -213,12 +208,20 @@ async fn guarded_worker(st: &Shared, key: &str, scratch: &Path, log_path: &Path)
         Ok(Err(error)) => Err(internal(error)),
         Err(error) => {
             #[cfg(unix)]
-            if let Some(pid) = child.id() {
+            let pid = child.id();
+            #[cfg(unix)]
+            if let Some(pid) = pid {
                 unsafe {
-                    libc::kill(pid as i32, libc::SIGTERM);
+                    libc::kill(-(pid as i32), libc::SIGTERM);
                 }
             }
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait()).await;
+            #[cfg(unix)]
+            if let Some(pid) = pid {
+                unsafe {
+                    libc::kill(-(pid as i32), libc::SIGKILL);
+                }
+            }
             let _ = child.kill().await;
             Err(internal(error))
         }

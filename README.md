@@ -50,10 +50,10 @@ The shared Axum HTTP API (`mrinterop-server`) lives in `mrinterop-api/server/`. 
 npm ci
 ./node_modules/.bin/mrinterop version --json
 export MRINTEROP_CLI_PATH="$PWD/node_modules/.bin/mrinterop"
-python3 scripts/with_resource_reserve.py -- cargo run --locked -p mrinterop-server
+cargo run --locked -p mrinterop-server
 ```
 
-The viewer proxies same-origin API calls to `MRINTEROP_API_URL` (default `http://127.0.0.1:8787`). The API needs Python 3 and Node.js for its worker and DWG mapper. Set `MRINTEROP_PUBLIC_URL` to the viewer origin and configure SMTP for account registration, or provision an admin using `MRINTEROP_ADMIN_EMAIL` and `MRINTEROP_ADMIN_PASSWORD`. Store project data in a persistent `MRINTEROP_DATA_DIR`. A separate documentation site can be supplied via `MRINTEROP_DOCS_URL`.
+The viewer proxies same-origin API calls to `MRINTEROP_API_URL` (default `http://127.0.0.1:8787`). The API needs Node.js for its DWG mapper. Set `MRINTEROP_PUBLIC_URL` to the viewer origin and configure SMTP for account registration, or provision an admin using `MRINTEROP_ADMIN_EMAIL` and `MRINTEROP_ADMIN_PASSWORD`. Store project data in a persistent `MRINTEROP_DATA_DIR`. A separate documentation site can be supplied via `MRINTEROP_DOCS_URL`.
 
 The npm package currently supports Linux x64 with glibc. It is an optional dependency so installs on other platforms still work; conversion there requires a compatible CLI supplied separately via `MRINTEROP_CLI_PATH`.
 
