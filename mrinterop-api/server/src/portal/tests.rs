@@ -1,14 +1,13 @@
 use super::{db, digest, init};
 use crate::{
     app, state,
-    storage::{self, ProjectStorage, StorageResult},
+    storage::{self, Object, ProjectStorage, StorageResult},
 };
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
 };
-use object_store::GetResult;
 use std::{path::Path, sync::Arc, time::Duration};
 use tokio::sync::Notify;
 use tower::ServiceExt;
@@ -21,7 +20,7 @@ struct StalledStorage {
 
 #[async_trait]
 impl ProjectStorage for StalledStorage {
-    async fn get(&self, key: &str) -> StorageResult<Option<GetResult>> {
+    async fn get(&self, key: &str) -> StorageResult<Option<Object>> {
         self.local.get(key).await
     }
 

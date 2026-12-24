@@ -141,7 +141,7 @@ pub async fn prepared(
     Ok((
         [
             (header::CONTENT_TYPE, "model/gltf-binary".to_string()),
-            (header::CONTENT_LENGTH, object.meta.size.to_string()),
+            (header::CONTENT_LENGTH, object.size.to_string()),
             (header::CACHE_CONTROL, "private, no-store".to_string()),
         ],
         Body::from_stream(object.into_stream()),

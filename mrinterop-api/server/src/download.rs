@@ -73,7 +73,7 @@ pub async fn output(
     Ok((
         [
             (header::CONTENT_TYPE, format.mime().to_string()),
-            (header::CONTENT_LENGTH, object.meta.size.to_string()),
+            (header::CONTENT_LENGTH, object.size.to_string()),
             (
                 header::CONTENT_DISPOSITION,
                 format!("{}; filename=\"{download}\"", "inline"),

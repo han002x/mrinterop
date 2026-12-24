@@ -35,16 +35,22 @@ Install [mrinterop-cli/skill/SKILL.md](mrinterop-cli/skill/SKILL.md) in the agen
 
 ### Project file storage
 
-For a standalone server, `MRINTEROP_STORAGE=local` (the default) stores project
-files alongside `application.sqlite3` under `MRINTEROP_DATA_DIR`. Set
-`MRINTEROP_STORAGE=seaweedfs` and provide `MRINTEROP_S3_ENDPOINT`,
-`MRINTEROP_S3_BUCKET`, `MRINTEROP_S3_ACCESS_KEY`, and
-`MRINTEROP_S3_SECRET_KEY` to use a provisioned SeaweedFS bucket.
-`MRINTEROP_S3_REGION` defaults to `us-east-1`. Use a different bucket per
-deployment. The API uses path-style S3 requests and keeps SQLite in
-`MRINTEROP_DATA_DIR` in either mode.
+Project files are stored on local disk by default: `MRINTEROP_STORAGE=local`
+keeps them alongside `application.sqlite3` under `MRINTEROP_DATA_DIR`. The
+default build has no object-storage dependencies.
 
-The bucket uses these prefixes:
+SeaweedFS is optional. Build the server with the `seaweedfs` Cargo feature
+(`cargo build -p mrinterop-server --features seaweedfs`, or
+`docker build -f Dockerfile.api --build-arg MRINTEROP_SERVER_FEATURES=seaweedfs .`),
+then set `MRINTEROP_STORAGE=seaweedfs` and provide `MRINTEROP_S3_ENDPOINT`,
+`MRINTEROP_S3_BUCKET`, `MRINTEROP_S3_ACCESS_KEY`, and
+`MRINTEROP_S3_SECRET_KEY`. `MRINTEROP_S3_REGION` defaults to `us-east-1`. Use a
+different bucket per deployment. The API uses path-style S3 requests and keeps
+SQLite in `MRINTEROP_DATA_DIR` in either mode. A build without the feature
+refuses to start in SeaweedFS mode.
+
+Both modes use the same object keys. Local mode maps them to paths under
+`MRINTEROP_DATA_DIR`, and SeaweedFS mode uses them as bucket keys:
 
 | Prefix | Contents |
 | --- | --- |
@@ -59,8 +65,9 @@ startup. Allow enough space on that filesystem for uploads and working files.
 Deleting a project, file, or run removes its records and queues durable object
 deletion. The API retries any pending object deletions after restart.
 
-To move existing projects, stop the API and back up the entire data directory
-before running the new binary with the SeaweedFS environment:
+Existing data directories work in local mode without migration. To move
+existing projects to SeaweedFS, stop the API and back up the entire data
+directory before running a `seaweedfs` build with the SeaweedFS environment:
 
 ```sh
 mrinterop-server migrate-storage
