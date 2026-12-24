@@ -1,0 +1,83 @@
+---
+title: DWG to glTF
+description: Every field of the DWG mapping used by dwg-glb conversions.
+---
+
+A DWG conversion has two stages. When the file is uploaded, the native
+`mrinterop dwg gltf` converter writes a **prepared GLB** with one flat node per
+drawing object. A `dwg-glb` run then applies the mapping to that GLB in
+`viewer/lib/dwg.ts`. It filters objects and primitives, nests them in groups,
+renames them and rewrites their extras. The viewer runs the same code in the
+browser for its preview, so preview and output match.
+
+Every field is required. Start from the [default](/docs/export-configuration#defaults).
+
+```json title="Example"
+{
+  "meshes": true, "lines": true, "points": false, "records": false, "documentMetadata": true,
+  "includeLayers": [], "excludeLayers": ["DEFPOINTS", "0"],
+  "includeClasses": [], "excludeClasses": ["Hatch"],
+  "groupBy": ["layer", "class"],
+  "name": "{class} {handle}",
+  "parameters": "filtered", "parameterNames": ["DESC", "GRADE"], "rename": { "DESC": "Description" },
+  "identity": true, "appearance": false
+}
+```
+
+## Geometry
+
+<TypeTable
+  type={{
+    meshes: { type: 'boolean', description: 'Keep triangle primitives (glTF mode 4, the default when mode is absent).', required: true },
+    lines: { type: 'boolean', description: 'Keep line primitives. Every mode other than 0 and 4 counts as lines.', required: true },
+    points: { type: 'boolean', description: 'Keep point primitives (glTF mode 0).', required: true },
+    records: { type: 'boolean', description: 'Keep objects that have no geometry and only carry metadata.', required: true },
+  }}
+/>
+
+An object whose primitives are all turned off is left out, with the reason
+`"Geometry disabled"`. A metadata-only object is left out when `records` is
+`false`, with the reason `"Metadata records disabled"`.
+
+## Filters
+
+<TypeTable
+  type={{
+    includeLayers: { type: 'string[]', description: 'Layer names to keep. Empty keeps all.', required: true },
+    excludeLayers: { type: 'string[]', description: 'Layer names to drop.', required: true },
+    includeClasses: { type: 'string[]', description: 'Object classes to keep, such as LwPolyline, Insert, MText or Hatch. Empty keeps all.', required: true },
+    excludeClasses: { type: 'string[]', description: 'Object classes to drop.', required: true },
+  }}
+/>
+
+Names compare case-insensitively, and an exclude always wins. The layer filter
+is checked before the class filter, and its reason is `"Layer filter"` or
+`"Class filter"`.
+
+## Hierarchy and names
+
+<TypeTable
+  type={{
+    groupBy: { type: '("layer" | "class")[]', description: 'Group nodes under the "Drawing" root, outermost first, each at most once. Objects without a value go under "(no layer)" or "(no class)".', required: true },
+    name: { type: 'string', description: 'Object node name template using {name}, {handle}, {layer} and {class}. {name} is the prepared node name, such as "LwPolyline [38E43C]".', required: true },
+  }}
+/>
+
+## Extras
+
+<TypeTable
+  type={{
+    identity: { type: 'boolean', description: 'Keep dwg:handle, dwg:layer, dwg:class, dwg:instancePath and dwg:status.', required: true },
+    appearance: { type: 'boolean', description: 'Keep dwg:appearance: thickness, constant width, linetype, line weight and transparency.', required: true },
+    parameters: { type: '"all" | "none" | "filtered"', description: 'Which property-set values to keep. "filtered" keeps only the names in parameterNames.', required: true },
+    parameterNames: { type: 'string[]', description: 'Property names kept by "filtered". Exact match.', required: true },
+    rename: { type: 'Record<string, string>', description: 'Property name to written name.', required: true },
+    documentMetadata: { type: 'boolean', description: 'Keep every asset.extras entry. When false, only dwg:version, dwg:units, dwg:sourceOrigin, dwg:metersPerUnit and dwg:axisMapping are kept.', required: true },
+  }}
+/>
+
+Kept properties are written twice: as `property_sets` (`{ set: { name: value } }`)
+and as `parameters` records (`[{ group, name, value, source: "instance" }]`),
+which is the shape the viewer reads for Revit too. If no property is kept,
+both keys are removed. Text extras (`dwg:rawText`, `dwg:plainText`,
+`dwg:fonts`) are always kept. See [DWG output](/docs/data-model/outputs#dwg-gltf).

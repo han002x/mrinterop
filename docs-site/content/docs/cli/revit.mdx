@@ -1,0 +1,204 @@
+---
+title: Revit commands
+description: mrinterop rvt info, inspect, query, gltf, ifc, plan and schedule.
+---
+
+`mrinterop rvt` reads a Revit file (`.rvt`, `.rfa`, `.rte`, `.rft`). Each
+subcommand takes the file as a positional argument. File commands write next
+to the input unless `-o` is set. Reports and query results go to standard
+output.
+
+Global flags (`--json`, `--strict`, `--no-clobber`) are documented on the
+[command-line overview](/docs/cli).
+
+## `rvt info`
+
+```text
+mrinterop rvt info <file> [--streams] [--history] [--links] [--views]
+         [--sheets] [--part-atom] [--id <id>]... [--decode <stream>]
+         [--preview <output.png>]
+```
+
+Prints file metadata and `BasicFileInfo`, then counts and summaries for
+elements, history, PartAtom and external references. The report goes to
+standard output. With `--json`, the same report is `data`
+(`schemas/rvt-info.schema.json`).
+
+| Option | Result |
+| --- | --- |
+| `--streams` | List stream paths and sizes, largest first |
+| `--history` | Document GUIDs, upgrade history and recent editing episodes |
+| `--links` | Linked Revit and CAD files, placements, and TransmissionData |
+| `--views` | Views, sheets and schedules as the project browser lists them, with cameras |
+| `--sheets` | Title block, paper size, placed views and schedules, notes and revisions |
+| `--part-atom` | Project information, or a family's types and parameters |
+| `--id <id>` | One element's UniqueId, IFC GlobalId, owner and history. Repeat for each element |
+| `--decode <stream>` | Write that decoded stream to standard output and stop. Conflicts with `--preview` |
+| `--preview <output.png>` | Write the embedded PNG preview and stop. Fails if the file has none |
+
+`--decode` takes precedence over `--preview`, and `--preview` takes precedence
+over the report. The report options can be combined.
+
+```sh
+mrinterop rvt info model.rvt --views --sheets
+mrinterop rvt info model.rvt --id 312 --id 245424
+mrinterop rvt info model.rvt --decode Formats/Latest > schema.bin
+mrinterop rvt info model.rvt --preview preview.png
+```
+
+## `rvt inspect`
+
+```text
+mrinterop rvt inspect <file>
+```
+
+A fast summary that does not load the full model: release, build, kind,
+worksharing, element and category counts, levels, and which exports are
+possible (`gltf`, `ifc`, `plan`, `schedule`). Human output is a short report.
+With `--json`, the summary is `data` (`schemas/rvt-inspect.schema.json`).
+
+`mrinterop inspect <file>` runs this command when the header (or, failing
+that, the extension) is Revit, and sets `data.format` to `rvt`.
+
+## `rvt query`
+
+```text
+mrinterop rvt query <file> [--category <name>]... [--level <name>]...
+         [--id <id>]... [--param <NAME=VALUE>]... [--fields <name>[,<name>]]
+         [--limit <n>] [--offset <n>] [--format json|ndjson] [--summary]
+         [-o <file>]
+```
+
+Filters elements and writes JSON. Filters combine with AND across kinds and
+OR within one repeated flag. `--param` values must all match. Category
+matching accepts a label (`Walls`), a built-in name (`OST_Walls`) or a
+category id, case-insensitive. Level matching accepts the level name or id.
+
+| Option | Result |
+| --- | --- |
+| `--category` | Keep elements in this category. Repeatable |
+| `--level` | Keep elements on this level. Repeatable |
+| `--id` | Keep this element. Repeatable. Other filters still apply |
+| `--param NAME=VALUE` | Keep elements whose parameter equals the value. Repeatable; all must match |
+| `--fields` | Parameter names to return. Repeatable, or comma-separated. Without it, parameters outside the Identity group are returned, plus `Number` |
+| `--limit` | Maximum elements to return. Default: all matches |
+| `--offset` | Matches to skip. Default: 0 |
+| `--format` | `json` (default) or `ndjson` (one element per line) |
+| `--summary` | Counts by category and level, instead of element records |
+| `-o`, `--output` | Output file. Default: standard output. `-` is standard output |
+
+A JSON result is an object with `total`, `offset`, `limit`, `returned`,
+`hasMore` and `elements`. Each element has `id`, `class`, `category`,
+`categoryId`, `categoryEnum`, `family`, `type`, `name`, `level`, `levelId`,
+`hostId` and `parameters`. The schema is `schemas/rvt-query.schema.json`.
+
+With `--json` and the default JSON format, that object is `data` in the
+envelope. NDJSON, and `-o -`, occupy stdout; the envelope then goes to stderr.
+Stop paging when `returned` is less than `limit`, or when `hasMore` is false.
+
+```sh
+mrinterop rvt query model.rvt --category Walls --level "Level 2" \
+  --fields Mark,Comments --limit 100 --json
+mrinterop rvt query model.rvt --category Doors --limit 200 --offset 200 --json
+mrinterop rvt query model.rvt --summary --json
+```
+
+## `rvt gltf`
+
+```text
+mrinterop rvt gltf <file> [-o <output.glb>] [--mapping <file>] [--no-pages]
+         [--no-geometry] [--no-cube] [--max-strings <n>]
+```
+
+Writes a binary glTF 2.0 file and prints conversion statistics to standard
+error. The default output replaces the input's extension with `.glb`.
+`-o -` writes the GLB to standard output.
+
+| Option | Result |
+| --- | --- |
+| `--mapping <file>` | Apply a JSON mapping: sections, filters, hierarchy, naming, extras. See [Revit to glTF](/docs/export-configuration/rvt-gltf). An invalid mapping exits 2 |
+| `--no-pages` | Omit sheet and view pages |
+| `--no-geometry` | Omit element geometry |
+| `--no-cube` | Do not add a placeholder cube when the scene is empty |
+| `--max-strings <n>` | Most strings kept per node |
+
+```sh
+mrinterop rvt gltf model.rvt -o model.glb --mapping mapping.json --no-pages
+```
+
+## `rvt ifc`
+
+```text
+mrinterop rvt ifc <file> [-o <output.ifc>] [--mapping <file>] [--no-geometry]
+```
+
+Writes an IFC4 STEP file. The default output replaces the input's extension
+with `.ifc`. `-o -` writes the STEP file to standard output.
+
+| Option | Result |
+| --- | --- |
+| `--mapping <file>` | Apply an IFC mapping. See [Revit to IFC](/docs/export-configuration/rvt-ifc). An invalid mapping exits 2 |
+| `--no-geometry` | Omit element geometry |
+
+```sh
+mrinterop rvt ifc model.rvt -o model.ifc --mapping mapping.json
+```
+
+## `rvt plan`
+
+```text
+mrinterop rvt plan <file> [--level <name>] [-o <output>] [--cut <mm>]
+         [--scale <n>]
+```
+
+Writes SVG floor plans: geometry cut at the selected height, horizontal
+surfaces below the cut, and room fills and labels. Without `--level`, it
+writes one SVG per storey that has something to draw, into a folder. The
+default folder is the input path with its extension removed (`model.rvt`
+becomes a directory named `model` next to it). `--out-dir` is a hidden alias
+of `--output`.
+
+| Option | Result |
+| --- | --- |
+| `--level <name>` | One storey, matched by exact name. Fails if that storey is missing or has nothing to draw |
+| `-o`, `--output` | With `--level`, the SVG path, or a directory to place the storey SVG in. Without `--level`, the output folder. `-` requires `--level` |
+| `--cut <mm>` | Cut height above the level, in millimetres. Default: 1219.2 |
+| `--scale <n>` | Sheet scale denominator. Default: 100, for 1:100 |
+
+Filenames use lowercase ASCII letters and digits from the storey name, with
+other characters collapsed to hyphens. A run that skips some storeys is
+incomplete.
+
+```sh
+mrinterop rvt plan model.rvt -o plans
+mrinterop rvt plan model.rvt --level "Level 1" -o level-1.svg --cut 1219.2 --scale 100
+```
+
+## `rvt schedule`
+
+```text
+mrinterop rvt schedule <file> [--rooms | --sheets | --category <name>]
+         [-o <output.csv>] [--no-bom]
+```
+
+Writes a CSV schedule. The default is every drawn element, as an adjacent
+`.csv` file. Values are metric. When every value in a column shares a unit,
+the unit is in the header. The file starts with a UTF-8 byte order mark so
+spreadsheet applications read `m²` correctly.
+
+| Option | Result |
+| --- | --- |
+| `--rooms` | Room number, name, level, status, measurements, phase and element id |
+| `--sheets` | Sheet list: title block, paper, sheet fields, revision, placed views and bound project parameters |
+| `--category <name>` | One category, by label or built-in name (`Walls`, `OST_Walls`). Case-insensitive. Adds element parameters as columns. Default, when no selector is set: all elements |
+| `-o`, `--output` | Output file. `-` writes to standard output. Default: the input path with a `.csv` extension |
+| `--no-bom` | Omit the byte order mark |
+
+`--rooms`, `--sheets` and `--category` are mutually exclusive. Passing more
+than one is a usage error.
+
+```sh
+mrinterop rvt schedule model.rvt --rooms -o rooms.csv
+mrinterop rvt schedule model.rvt --category Walls --no-bom
+mrinterop rvt schedule model.rvt --sheets
+```

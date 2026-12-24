@@ -1,0 +1,103 @@
+---
+title: Export configuration
+description: How mappings are stored, defaulted, validated and reused across the viewer, the API and the CLI.
+---
+
+An export configuration is a **mapping**: a JSON object that decides what goes
+into an output, how it is organized and named, and which properties each
+object carries. There are two mapping shapes:
+
+| Shape | Used by kinds | Applied by | Reference |
+| --- | --- | --- | --- |
+| Revit mapping | `rvt-glb`, `rvt-ifc` | The `mrinterop` CLI | [Revit to glTF](/docs/export-configuration/rvt-gltf), [Revit to IFC](/docs/export-configuration/rvt-ifc) |
+| DWG mapping (`DwgMapping`) | `dwg-glb` | TypeScript, in `viewer/lib/dwg.ts`, run by the server through `viewer/workers/map-dwg.mjs` | [DWG to glTF](/docs/export-configuration/dwg-gltf) |
+
+The Revit glTF and IFC kinds share one mapping shape. Content selection,
+naming and parameter selection apply to both outputs. The `ifc` block applies
+only to IFC, and some glTF-only fields have no effect on IFC. See
+[what controls IFC](/docs/export-configuration/rvt-ifc#what-controls-ifc).
+
+## Where configurations live
+
+In the application, configurations belong to a project. Saving one creates an
+immutable, numbered revision, and every conversion run copies the revision it
+used. See [configurations](/docs/api/projects#configurations).
+
+```json title="A stored configuration (abridged)"
+{
+  "id": "2b17…",
+  "name": "Walls only",
+  "kind": "rvt-ifc",
+  "revision": 1,
+  "mapping": { "filter": { "includeCategories": ["Walls"] } },
+  "revisions": [{ "revision": 1, "createdAt": 1795188326, "mapping": { "…": "…" } }]
+}
+```
+
+## Defaults
+
+**Revit mappings are partial.** Every field has a default, and missing keys
+take their defaults at every level, so `{}` is the default mapping. Unknown
+top-level keys are ignored. Unknown keys inside `ifc` or a property rule are
+rejected. `GET /api/mapping/default` returns the complete default.
+
+The default Revit mapping reproduces the `mrinterop rvt gltf` conversion without a mapping:
+
+- every section on, and no filters;
+- elements grouped by storey, named `{label}` (for example
+  `"SIP 202mm Wall - conc clad [198694]"`), in groups named `{auto}`
+  (for example `"Level 2 (3000 mm)"`);
+- every identity extra, all parameters as records, layers and relations;
+- for IFC, project name `"Revit project"`, geometry and colours on, the
+  built-in category classes, the `IfcBuildingElementProxy` fallback, and
+  unmapped parameters kept.
+
+**DWG mappings are complete.** Every field is required. A conversion started
+without a configuration uses this mapping:
+
+```json
+{
+  "meshes": true, "lines": true, "points": true, "records": true, "documentMetadata": true,
+  "includeLayers": [], "excludeLayers": [], "includeClasses": [], "excludeClasses": [],
+  "groupBy": ["layer"], "name": "{name}",
+  "parameters": "all", "parameterNames": [], "rename": {},
+  "identity": true, "appearance": true
+}
+```
+
+## Validation
+
+A mapping is checked before it is saved or run. The checks are:
+
+| Kind | Checks |
+| --- | --- |
+| `rvt-glb` | JSON shape and enum values; known template tokens and balanced braces; no repeated `groupBy` key; known identity keys; parameter sources `Element`, `Instance` or `Type`; no rename to an empty name |
+| `rvt-ifc` | The `rvt-glb` checks, plus: project name, class and property rule names of 1 to 255 characters; no duplicate category; no duplicate property rule for the same parameter, source, category and type |
+| `dwg-glb` | Every field present with the right type; `groupBy` holds `layer` and `class` at most once each; `name` uses only `{name}`, `{handle}`, `{layer}` and `{class}`, and is not blank; `parameters` is `all`, `none` or `filtered`; `rename` maps strings to strings |
+
+Use [`POST /api/mapping/validate`](/docs/api/mapping#validate-a-mapping)
+to check a Revit mapping and get its normalized form with each issue's path.
+
+## Reuse outside the application
+
+The Revit CLI exporters accept a mapping with `--mapping`:
+
+```sh
+mrinterop rvt gltf model.rvt -o model.glb --mapping mapping.json
+mrinterop rvt ifc model.rvt -o model.ifc --mapping mapping.json
+```
+
+The file can be a raw mapping or a versioned snapshot:
+
+```json title="mapping.json"
+{
+  "schemaVersion": 1,
+  "format": "ifc",
+  "mapping": { "filter": { "includeCategories": ["Walls"] } }
+}
+```
+
+A snapshot's `format` must match the exporter, `glb` for `rvt gltf` or `ifc`
+for `rvt ifc`, and `schemaVersion` must be `1`. Other `schemaVersion` values
+are rejected. Snapshot fields other than `schemaVersion`, `format` and
+`mapping` are ignored. An invalid mapping stops the command with an error.

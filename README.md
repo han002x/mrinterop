@@ -13,7 +13,7 @@
   <strong>Open Revit and DWG models in the browser, without Autodesk software.</strong>
 </p>
 
-This repository holds the browser viewer, HTTP API, and agent skill for MrInterop. Open GLB, embedded glTF, and DWG drawing JSON files locally at `/viewer`. RVT/DWG source file conversion requires the MrInterop CLI, published on npm as [`mrinterop-cli`](https://www.npmjs.com/package/mrinterop-cli).
+This repository holds the browser viewer, HTTP API, documentation site, Docker setup, and agent skill for MrInterop. Open GLB, embedded glTF, and DWG drawing JSON files locally at `/viewer`. RVT/DWG source file conversion requires the MrInterop CLI, published on npm as [`mrinterop-cli`](https://www.npmjs.com/package/mrinterop-cli).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/viewer-dark.png">
@@ -58,6 +58,102 @@ The viewer proxies same-origin API calls to `MRINTEROP_API_URL` (default `http:/
 The npm package currently supports Linux x64 with glibc. It is an optional dependency so installs on other platforms still work; conversion there requires a compatible CLI supplied separately via `MRINTEROP_CLI_PATH`.
 
 The public API image builds with `docker build -f Dockerfile.api .` and includes the pinned npm CLI. The image build requires a Linux x64 target supported by the package. Override `MRINTEROP_CLI_PATH` to use a separately supplied compatible binary. Add `--build-arg MRINTEROP_SERVER_FEATURES=seaweedfs` to include the optional SeaweedFS storage backend; see [Project file storage](#project-file-storage).
+
+## Docker
+
+Compose runs the viewer, API and documentation together. Run it from the repository root on Linux x64, which the npm CLI package requires. To change settings, copy `mrinterop.env.example` to `.env` and edit it. The development setup reloads the web app on change and rebuilds the API when the Rust code changes:
+
+```sh
+docker compose -f compose.dev.yaml up --build -d
+```
+
+The production setup builds optimized images:
+
+```sh
+docker compose -f compose.prod.yaml up --build -d
+```
+
+The viewer is at <http://localhost:4567>, the documentation at <http://localhost:4567/docs>, and the API at <http://localhost:8765>. The setups run as the Compose projects `mrinterop-dev` and `mrinterop-prod`. Each keeps SQLite and project files (uploads, converted files, and presets) in its own data volume mounted at `/data` in the API container, which survives container restarts.
+
+After changing `viewer/package-lock.json`, refresh dependencies with `docker compose -f compose.dev.yaml run --rm web npm ci`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MRINTEROP_WEB_PORT` | `4567` | Host port for the viewer |
+| `MRINTEROP_API_PORT` | `8765` | Host port for the API |
+| `MRINTEROP_DEV_DATA_VOLUME` | `mrinterop-dev_data` | Docker volume for development data |
+| `MRINTEROP_PROD_DATA_VOLUME` | `mrinterop-prod_data` | Docker volume for production data |
+| `MRINTEROP_MAX_UPLOAD_MB` | `200` | Upload limit for both services |
+| `MRINTEROP_PUBLIC_URL` | `http://localhost:4567` | Public origin of the viewer. The API accepts only this Origin on sign-in and project requests, and uses it for email links and the `Secure` cookie flag |
+
+Before upgrading an existing setup, check which volume the API container mounts at `/data` with `docker inspect`. If its name differs from the default above, set the corresponding volume variable in `.env` to the existing name before running `docker compose up`. This keeps the API connected to its existing data.
+
+The production API runs as uid 1000. If its existing data volume was created by an image that used another user, change the owner once before starting it, using that volume's name:
+
+```sh
+docker run --rm -v mrinterop-prod_data:/data alpine chown -R 1000:1000 /data
+```
+
+### Use an unpublished CLI build
+
+The images install the `mrinterop-cli` version pinned in `package.json`. To try another Linux x64 build, save this as `compose.override.yaml`. The binary must run on Debian 12 (glibc 2.36):
+
+```yaml
+services:
+  api:
+    volumes:
+      - /path/to/mrinterop:/opt/mrinterop:ro
+    environment:
+      MRINTEROP_CLI_PATH: /opt/mrinterop
+```
+
+```sh
+docker compose -f compose.dev.yaml -f compose.override.yaml up --build -d
+```
+
+### Optional SeaweedFS storage
+
+To keep project files in SeaweedFS instead of the data volume, set
+`MRINTEROP_S3_ACCESS_KEY` and `MRINTEROP_S3_SECRET_KEY` in the environment or
+Compose `.env`, then add `compose.seaweedfs.yaml` to either setup:
+
+```sh
+docker compose -f compose.prod.yaml -f compose.seaweedfs.yaml up --build -d
+```
+
+The overlay adds a SeaweedFS service on a private network and the `<project>_seaweed`
+volume, creates the `MRINTEROP_S3_BUCKET` bucket (default `mrinterop-projects`),
+and builds the API with its `seaweedfs` feature. SQLite stays on the data
+volume. Keep `--build` when switching storage modes so the API image matches.
+
+To move an existing setup's project files into SeaweedFS, stop the API, back up
+its data volume, and copy the files before starting with the overlay. For
+production:
+
+```sh
+docker compose -f compose.prod.yaml -f compose.seaweedfs.yaml stop api
+docker compose -f compose.prod.yaml -f compose.seaweedfs.yaml build api
+docker compose -f compose.prod.yaml -f compose.seaweedfs.yaml run --rm api mrinterop-server migrate-storage
+docker compose -f compose.prod.yaml -f compose.seaweedfs.yaml up --build -d
+```
+
+For development, use `compose.dev.yaml` and replace the migration line with:
+
+```sh
+docker compose -f compose.dev.yaml -f compose.seaweedfs.yaml run --rm api \
+  cargo run --locked -p mrinterop-server --features seaweedfs -- migrate-storage
+```
+
+The migration keeps project IDs and download URLs. It copies artifacts for
+projects in the existing SQLite database, skips objects already present, and
+can be re-run. Check a migrated project and its downloads before archiving the
+old file directories on the data volume.
+
+The production web proxy reads its upload limit at build time, so rebuild the images after changing it. Stop a setup with `docker compose -f <file> down`. Adding `-v` also deletes that setup's data and cache volumes.
+
+## Documentation site
+
+`docs-site/` covers the command line, API, export configuration and data model. Compose serves it at <http://localhost:4567/docs>. To run it alone, see the [documentation setup](docs-site/README.md).
 
 ## Agent skill
 

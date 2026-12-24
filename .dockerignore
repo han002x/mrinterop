@@ -1,6 +1,7 @@
 .git
-target
+**/target
 data
-.env
+**/.env*
 **/node_modules
-**/.next
+**/.next*
+docs-site/.source

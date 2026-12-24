@@ -1,0 +1,219 @@
+---
+title: Projects, files and conversions
+description: Create projects, upload sources, save versioned configurations and run conversions.
+---
+
+A project groups its source files, configurations and conversion runs. Every
+route on this page needs a verified user who owns the project. Another user's
+project returns `404`, the same as a missing one. All timestamps are Unix
+**seconds**.
+
+The JSON shapes below are described field by field in
+[application data](/docs/data-model/application).
+
+## Typical flow
+
+<Steps>
+<Step>
+### Create a project
+
+```sh
+curl -b jar.txt -H "Origin: $ORIGIN" -H 'content-type: application/json' \
+  -d '{"name":"Clinic"}' $API/api/projects
+# {"createdAt":1795188294,"id":"117f…","name":"Clinic"}
+```
+</Step>
+<Step>
+### Upload a source file
+
+```sh
+curl -b jar.txt -H "Origin: $ORIGIN" -F file=@model.rvt \
+  $API/api/projects/$PROJECT/files
+# {"createdAt":1795188294,"id":"d970…","name":"model.rvt","size":19759104,"source":"rvt","status":"queued"}
+```
+
+Poll `GET /api/projects/{project}` until the file's `status` is `ready`. The
+bundled 19 MB sample project takes about 4 seconds.
+</Step>
+<Step>
+### Save a configuration
+
+```sh
+curl -b jar.txt -H "Origin: $ORIGIN" -H 'content-type: application/json' \
+  -d '{"name":"Walls only","kind":"rvt-ifc","mapping":{"filter":{"includeCategories":["Walls"]}}}' \
+  $API/api/projects/$PROJECT/configurations
+```
+</Step>
+<Step>
+### Start a conversion and download it
+
+```sh
+curl -b jar.txt -H "Origin: $ORIGIN" -H 'content-type: application/json' \
+  -d '{"fileId":"d970…","configurationId":"2b17…"}' \
+  $API/api/projects/$PROJECT/conversions
+# 202 {"id":"2b0f…","kind":"rvt-ifc","status":"queued",…}
+
+curl -b jar.txt $API/api/projects/$PROJECT/conversions/2b0f…            # poll until "succeeded"
+curl -b jar.txt -o model.ifc $API/api/projects/$PROJECT/conversions/2b0f…/output
+```
+</Step>
+</Steps>
+
+## Projects
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| `GET` | `/api/projects` | none | `{ "projects": [Project] }`, newest first, without nested lists |
+| `POST` | `/api/projects` | `{ "name" }` | the new `Project` |
+| `GET` | `/api/projects/{project}` | none | the `Project` with `files`, `configurations` and `conversions`, each newest first |
+| `PATCH` | `/api/projects/{project}` | `{ "name" }` | the renamed `Project` |
+
+Project names are trimmed and must be 1 to 120 bytes.
+
+`DELETE /api/projects/{project}` deletes the project and its files,
+configurations, and conversion runs. It returns `204 No Content` on success.
+If any file or run is still processing, it returns `409 Conflict`.
+
+## Files
+
+| Method | Path | Returns |
+| --- | --- | --- |
+| `POST` | `/api/projects/{project}/files` | the new `SourceFile` with `status: "queued"` |
+| `GET` | `/api/projects/{project}/files/{file}` | the file's `inspection`, or `null` until it is ready |
+| `GET` | `/api/projects/{project}/files/{file}/prepared` | the prepared DWG GLB (`model/gltf-binary`). `404` for Revit files or before preparation |
+| `POST` | `/api/projects/{project}/files/{file}/retry` | re-queues a `failed` file. Other states return `400` |
+
+`DELETE /api/projects/{project}/files/{file}` deletes the file and its
+conversion runs. It returns `204 No Content` on success or `409 Conflict` if
+the file or one of its runs is still processing.
+
+Upload a multipart form with one field named `file`. The extension decides the
+source: `.rvt`, `.rfa`, `.rte` and `.rft` are `rvt`, `.dwg` is `dwg`, and any
+other extension returns `400`. Directory parts of the browser file name are
+dropped.
+
+Preparation runs in the [processing queue](#processing-queue):
+
+- **Revit:** the file is decoded and `inspection` becomes
+  `{ file, facets, summary }`. This is the file information, every value the
+  filters can name, and the default mapping's summary. See
+  [RVT inspection](/docs/data-model/application#rvt-inspection).
+- **DWG:** the native converter writes a GLB under `prepared/`, and
+  `inspection` becomes `{ "name", "source": "dwg" }`. The viewer reads the
+  prepared GLB to preview DWG mappings in the browser.
+
+## Configurations
+
+`POST /api/projects/{project}/configurations` creates a configuration or adds
+a revision to one.
+
+<TypeTable
+  type={{
+    name: { type: 'string', description: 'Display name, trimmed, 1 to 120 bytes.', required: true },
+    kind: { type: '"rvt-glb" | "rvt-ifc" | "dwg-glb"', description: 'Conversion kind. It cannot change after the first revision.', required: true },
+    mapping: { type: 'object', description: 'The mapping for that kind. See Export configuration.', required: true },
+    id: { type: 'string', description: 'Omit to create a configuration. Set it to add a revision to an existing one.' },
+    baseRevision: { type: 'number', description: 'Required with id. It must equal the latest revision number, or the save returns 409.' },
+  }}
+/>
+
+The response is the whole configuration document, with every revision:
+
+```json
+{
+  "id": "2b17…",
+  "name": "Walls only",
+  "kind": "rvt-ifc",
+  "revision": 2,
+  "mapping": { "filter": { "includeCategories": ["Walls", "Curtain Panels"] } },
+  "revisions": [
+    { "revision": 1, "createdAt": 1795680000, "mapping": { "filter": { "includeCategories": ["Walls"] } } },
+    { "revision": 2, "createdAt": 1795680420, "mapping": { "filter": { "includeCategories": ["Walls", "Curtain Panels"] } } }
+  ]
+}
+```
+
+- Revisions are immutable and numbered from 1. `mapping` repeats the latest one.
+- Updating an unknown `id` returns `404`. Changing `kind` returns `400` with
+  `"A configuration's conversion format cannot change. Save a new configuration instead."`
+  A stale `baseRevision` returns `409` with
+  `"This configuration has a newer revision. Reload before saving."`
+- The mapping is validated for its kind before saving. Errors return `400` with
+  every issue joined into `error`. See [validation](/docs/export-configuration#validation).
+- The mapping is stored exactly as sent. Revit mappings omit default values,
+  and the defaults are applied at conversion time.
+- `GET /api/projects/{project}` lists the project's configurations.
+- `DELETE /api/projects/{project}/configurations/{configuration}` deletes the
+  saved configuration and returns `204 No Content`. Existing conversion runs
+  keep their saved mapping.
+
+## Conversions
+
+### Start a conversion
+
+`POST /api/projects/{project}/conversions` starts a conversion of a `ready` file and returns `202` with the queued run.
+Use one of two bodies:
+
+<Tabs items={['Saved configuration', 'Default mapping']}>
+<Tab value="Saved configuration">
+```json
+{ "fileId": "d970…", "configurationId": "2b17…", "revision": 1 }
+```
+
+`revision` is optional and defaults to the latest one. The run copies that
+revision's mapping, so later edits do not affect it.
+</Tab>
+<Tab value="Default mapping">
+```json
+{ "fileId": "d970…", "kind": "rvt-glb" }
+```
+
+Uses the [default mapping](/docs/export-configuration#defaults) for `kind`.
+The run's `configuration` is `{ "name": "Default configuration" }`.
+</Tab>
+</Tabs>
+
+The kind must match the file: `rvt-*` kinds need a Revit file and `dwg-glb`
+needs a DWG. Otherwise the request returns `400`, as it does for a file that
+is not `ready`.
+
+### Other conversion routes
+
+| Method | Path | Returns |
+| --- | --- | --- |
+| `GET` | `/api/projects/{project}/conversions/{run}` | the `Conversion` |
+| `DELETE` | `/api/projects/{project}/conversions/{run}` | `204 No Content` after deleting the run and its output, or `409 Conflict` while the run is processing |
+| `POST` | `/api/projects/{project}/conversions/{run}/retry` | `202` and a **new** queued run with the same file, kind and mapping. Only `failed` runs can be retried. The failed run is kept |
+| `GET` | `/api/projects/{project}/conversions/{run}/output` | the output bytes, for `succeeded` runs only |
+
+The output is served as `model/gltf-binary` for `rvt-glb` and `dwg-glb` runs,
+or `application/x-step` for `rvt-ifc` runs. `Content-Disposition` names it after
+the source file, for example `model.ifc`.
+
+Error messages from these routes include
+`"Wait for this file to finish preparing."`,
+`"Choose a configuration compatible with this source file."` and
+`"Only failed runs can be retried."`
+
+A succeeded run's `result` holds the output size and the exporter's
+statistics. See [conversion result](/docs/data-model/application#conversion-result).
+
+## Processing queue
+
+Files and conversion runs share one queue in the database:
+
+1. Every second the server takes the oldest `queued` item and marks it
+   `running` with `startedAt`.
+2. It runs the item in a child process with its own temporary directory. The
+   worker log is stored under the key `conversions/<id>.log`.
+3. The worker sets `ready` (files) or `succeeded` (runs) with `finishedAt`, or
+   `failed` with a user-facing `error`.
+4. A job that runs longer than 10 minutes is killed and marked `failed`. Its
+   temporary files are deleted.
+
+When the server starts, any item left `running` is marked `failed` with
+`"The service restarted during processing. Please retry."`
+
+Error messages are generic, for example
+`"The source or mapping could not be processed. Check the file and configuration, then retry."`
+The detail is in the job log.

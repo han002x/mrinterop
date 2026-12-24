@@ -1,0 +1,130 @@
+---
+title: Revit to IFC
+description: The ifc block of the Revit mapping, used by rvt-ifc conversions, and which shared fields IFC honours.
+---
+
+An `rvt-ifc` configuration is a Revit mapping whose `ifc` block controls the
+IFC4 output. The other blocks select and name content the same way they do for
+glTF, with the limits listed in [what controls IFC](#what-controls-ifc).
+
+```json title="Example"
+{
+  "filter": { "excludeCategories": ["Curtain Wall Mullions"] },
+  "extras": { "parameters": { "mode": "filtered", "excludeGroups": ["Layers"] } },
+  "ifc": {
+    "projectName": "Coordination model",
+    "includeGeometry": true,
+    "materialColors": true,
+    "categoryClasses": { "Walls": "IfcWall", "Casework": "IfcFurnishingElement" },
+    "typeClasses": { "Glazed": "IfcPlate" },
+    "fallbackClass": "IfcBuildingElementProxy",
+    "includeUnmappedProperties": false,
+    "propertyMappings": [
+      { "parameter": "Type Mark", "source": "Type", "propertySet": "Pset_Common", "property": "Reference" },
+      { "parameter": "Element Id", "propertySet": "Custom_Identity", "property": "SourceId" },
+      { "category": "Doors", "parameter": "Fire Rating", "propertySet": "Pset_DoorCommon", "property": "FireRating" }
+    ]
+  }
+}
+```
+
+## `ifc`
+
+If you set `ifc`, its keys are optional and take their defaults. Unknown keys
+are rejected.
+
+<TypeTable
+  type={{
+    projectName: { type: 'string', default: '"Revit project"', description: 'Name of the IfcProject, 1 to 255 characters.' },
+    includeGeometry: { type: 'boolean', default: 'true', description: 'Write triangulated geometry and curves. When false, the file holds only the spatial structure and properties.' },
+    materialColors: { type: 'boolean', default: 'true', description: 'Write resolved material colours and transparency as surface styles.' },
+    categoryClasses: { type: 'Record<string, IfcClass>', default: 'built-in table', description: 'Revit category name, or built-in category id, to IFC class. Names ignore case and must be unique. Setting this replaces the whole default table.' },
+    typeClasses: { type: 'Record<string, IfcClass>', default: '{}', description: 'Revit type name to IFC class. Overrides categoryClasses. Names ignore case.' },
+    fallbackClass: { type: 'IfcClass', default: '"IfcBuildingElementProxy"', description: 'Class for elements that no type or category rule matches.' },
+    propertyMappings: { type: 'PropertyMapping[]', default: '[]', description: 'Rules that route a Revit parameter to an IFC property set and property. See below.' },
+    includeUnmappedProperties: { type: 'boolean', default: 'true', description: 'Keep selected parameters that no rule routes, in RVT_<source>_<group> property sets. When false, only routed parameters are written.' },
+  }}
+/>
+
+### IFC classes
+
+`IfcClass` is one of `IfcWall`, `IfcDoor`, `IfcWindow`, `IfcSlab`, `IfcRoof`,
+`IfcCovering`, `IfcColumn`, `IfcBeam`, `IfcMember`, `IfcPlate`, `IfcStair`,
+`IfcRailing`, `IfcFurnishingElement` and `IfcBuildingElementProxy`. Rooms always
+become `IfcSpace`, whatever the rules say.
+
+A class is chosen in this order:
+
+1. a `typeClasses` entry matching the element's type name;
+2. a `categoryClasses` entry matching the category name, then its built-in id;
+3. `fallbackClass`.
+
+The default `categoryClasses` table is:
+
+| Revit category | IFC class |
+| --- | --- |
+| Walls | `IfcWall` |
+| Doors | `IfcDoor` |
+| Windows | `IfcWindow` |
+| Floors | `IfcSlab` |
+| Roofs | `IfcRoof` |
+| Ceilings | `IfcCovering` |
+| Columns, Structural Columns | `IfcColumn` |
+| Structural Framing | `IfcBeam` |
+| Stairs | `IfcStair` |
+| Stairs Railing | `IfcRailing` |
+| Furniture | `IfcFurnishingElement` |
+
+`GET /api/mapping/schema` lists the classes in `ifcClasses` and every known
+Revit category in `revitCategories`.
+
+### Property mappings
+
+<TypeTable
+  type={{
+    parameter: { type: 'string', description: 'Revit parameter name. Matches exactly, including case.', required: true },
+    propertySet: { type: 'string', description: 'Target property set name.', required: true },
+    property: { type: 'string', description: 'Target property name.', required: true },
+    source: { type: '"Any" | "Element" | "Instance" | "Type"', default: '"Any"', description: 'Restrict the rule to native fields, instance values or type values.' },
+    category: { type: 'string', description: 'Apply only to elements of this category. Ignores case.' },
+    elementType: { type: 'string', description: 'Apply only to elements of this type. Ignores case.' },
+  }}
+/>
+
+When several rules match one parameter, the most specific one wins. A type
+rule beats a category rule, and a category rule beats a shared rule. Within
+the same scope, a specific `source` beats `Any`. Two rules with the same
+parameter, source, category and type fail validation.
+
+Property routing runs after parameter selection. A rule cannot bring back a
+parameter that `extras.parameters` filtered out. `extras.parameters.rename`
+renames only unmapped parameters. A mapped parameter takes its rule's
+`property` name.
+
+Values are written as typed STEP literals. Known lengths, areas, volumes and
+angles become `IFCLENGTHMEASURE`, `IFCAREAMEASURE`, `IFCVOLUMEMEASURE` and
+`IFCPLANEANGLEMEASURE` in metres, square metres, cubic metres and radians.
+Integers become `IFCINTEGER`, references `IFCIDENTIFIER`, and unitless or
+unnamed numbers `IFCREAL`. Other values stay `IFCTEXT` with their formatted
+unit. If two properties in one set end up with
+the same name, the later ones get ` (1)`, ` (2)` suffixes.
+
+Use [`POST …/nodes/{element}?format=ifc`](/docs/api/mapping#inspect-one-node)
+to see the property sets and STEP values one element will receive.
+
+## What controls IFC
+
+| Mapping field | Effect on IFC |
+| --- | --- |
+| `sections.elements`, `rooms`, `lines` | Honoured |
+| `sections.documentMetadata` | Honoured, as an `RVT_Document` property set on the project |
+| `sections.views`, `links`, `referenced`, `pages` | Ignored |
+| `filter.*` | Honoured |
+| `naming.element` | Honoured, as the product name |
+| `naming.group`, `hierarchy.groupBy` | Ignored. IFC always uses project, site, building, storey |
+| `extras.parameters` mode, filters, sources and rename | Honoured |
+| `extras.parameters.format` | Ignored. IFC always uses property sets |
+| `extras.identity`, `layers`, `relations` | Ignored. Layers still appear as `RVT_Type_Layers` properties when parameters allow them |
+| `ifc.*` | Honoured. Ignored by glTF |
+
+The IFC file structure is described in [IFC output](/docs/data-model/outputs#revit-ifc4).

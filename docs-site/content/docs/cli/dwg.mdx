@@ -1,0 +1,166 @@
+---
+title: DWG commands
+description: mrinterop dwg parse, aec, gltf, inspect and query.
+---
+
+`mrinterop dwg` reads a DWG file. Each subcommand takes the file as a
+positional argument. `parse`, `aec` and `gltf` write next to the input unless
+`-o` is set. Summaries go to standard error; `--output -` writes the export
+to standard output.
+
+Global flags (`--json`, `--strict`, `--no-clobber`) are documented on the
+[command-line overview](/docs/cli). There is no `--mapping` and no
+`--no-geometry` on these commands. Layer and class filtering for a viewer
+export is a [DWG mapping](/docs/export-configuration/dwg-gltf), applied by the
+application after `dwg gltf`, not by the CLI.
+
+Exit 0 is a completed export. Exit 2 is an input or output error. With
+`--strict`, an incomplete extraction or a lossy conversion exits 3; without
+it, the file is still written and the process exits 0. A strict export still
+writes its diagnostic result.
+
+## `dwg parse`
+
+```text
+mrinterop dwg parse <file> [-o <output.json>]
+```
+
+Writes the full drawing graph as JSON: `schemaVersion` 2, `version`,
+`header`, `classes`, `metadata`, `named_object_dictionary`, `records`,
+`diagnostics` and `coverage`. The default output replaces the input's
+extension with `.json`. The schema is `schemas/dwg-parse.schema.json`.
+
+Record keys and graph references are uppercase hexadecimal handles. Geometry
+stays in source coordinates. External references are identified, not loaded.
+`coverage` counts decoded, partial, opaque and failed source records.
+Retaining an unknown payload does not mean its semantics were decoded.
+
+```sh
+mrinterop dwg parse plan.dwg -o plan.json
+mrinterop dwg parse plan.dwg -o - > plan.json
+```
+
+## `dwg aec`
+
+```text
+mrinterop dwg aec <file> [-o <output.aec.json>]
+```
+
+Writes AEC property sets in the worker contract, schema version 1
+(`schemas/dwg-aec.schema.json`). The default output replaces the input's
+extension with `.aec.json`.
+
+```json
+{
+  "schemaVersion": 1,
+  "entities": {
+    "38F2E7": {
+      "attributes": { "OWNER": "ACME" },
+      "property_sets": { "META": { "OWNER": "ACME" } }
+    }
+  },
+  "warnings": []
+}
+```
+
+Set and property names come from the drawing. Empty strings are omitted only
+in this JSON; literal `NA` is kept. When duplicate property names are
+flattened into `attributes`, later sets win. Encodings the decoder does not
+know produce diagnostics rather than guessed values.
+
+`--strict` checks AEC decoding. Strict `parse` also checks partial and opaque
+records.
+
+## `dwg gltf`
+
+```text
+mrinterop dwg gltf <file> [-o <output.glb>] [--font-dir <dir>]...
+         [--meters-per-unit <n>] [--curve-tolerance-m <n>]
+         [--origin center|source]
+```
+
+Writes a self-contained binary glTF 2.0 file from model space: points,
+linework, faces, meshes, hatch fills, placed blocks, and visible glyph
+geometry for TEXT, MTEXT, attributes and stored leader labels. Handles,
+block instance paths, original text and AEC property sets stay in node
+extras. The default output replaces the input's extension with `.glb`.
+
+| Option | Result |
+| --- | --- |
+| `--font-dir <dir>` | Extra folder of TTF/OTF fonts. Repeatable. The input's folder is always searched. Bundled Liberation Sans is the fallback. Missing and SHX fonts are substituted and diagnosed |
+| `--meters-per-unit <n>` | Metres per drawing unit. Must be finite and positive. Default: from `INSUNITS`. Unknown units assume metres and record a diagnostic |
+| `--curve-tolerance-m <n>` | Curve chord tolerance in metres. Must be finite and positive. Default: 0.001 |
+| `--origin` | `center` (default) moves the drawing's centre to the scene origin. `source` keeps source coordinates |
+
+Coordinates become Y-up metres. The original origin and scale remain in asset
+extras. `--output -` writes the GLB to stdout. Full diagnostics and statistics
+are in `asset.extras["dwg:conversion"]`
+(`schemas/dwg-conversion.schema.json`).
+
+`--strict` exits 3 if visible content was omitted or approximated, including
+font substitutions or assumed units. Widths, thickness and unsupported
+linetypes render as centerlines and are diagnosed. General ACIS solids,
+proprietary proxy graphics, external assets, paper-space plotting and
+unsupported annotation formatting remain limitations. No placeholder cubes
+are invented.
+
+```sh
+mrinterop dwg gltf plan.dwg -o plan.glb --origin source --font-dir ./fonts
+mrinterop dwg gltf plan.dwg -o plan.glb --strict --json
+```
+
+## `dwg inspect`
+
+```text
+mrinterop dwg inspect <file>
+```
+
+Summarizes a DWG without the per-record source pass that `parse` runs:
+release, size, units, extents, coverage, entity counts by type, layers,
+block count, layouts and possible exports. With `--json`, that object is
+`data` (`schemas/dwg-inspect.schema.json`), with `schemaVersion` 1 and
+`format` set to `dwg`.
+
+Only failed records make this summary incomplete. Partial and opaque counts
+are reported but do not by themselves set `incomplete`.
+
+`mrinterop inspect <file>` runs this command when the header (or, failing
+that, the extension) is DWG.
+
+## `dwg query`
+
+```text
+mrinterop dwg query <file> [--layer <name>]... [--type <type>]...
+         [--handle <hex>]... [--block <name>]... [--fields <list>]
+         [--offset <n>] [--limit <n>] [--format json|ndjson] [--summary]
+         [--include-source] [-o <file>]
+```
+
+Lists entities. Filters combine with AND across kinds and OR within one
+repeated flag. Source bytes are omitted unless `--include-source` is set.
+
+| Option | Result |
+| --- | --- |
+| `--layer <name>` | Keep entities on this layer. Repeatable |
+| `--type <type>` | Keep this entity type, such as `Line` or `LwPolyline`. Case-insensitive. Repeatable |
+| `--handle <hex>` | Keep this hexadecimal handle. Repeatable |
+| `--block <name>` | Keep entities owned by this block definition, such as `*Model_Space`. Repeatable |
+| `--fields <list>` | Properties to return, comma-separated. Built in: `handle`, `type`, `layer`, `block`, `owner`, `status`, `color`, `linetype`. Any other name is a dotted path into the native fields (`insert_point.x`). `all` returns every native field. Default: `handle`, `type`, `layer`, `block`, `status` |
+| `--offset <n>` | Matches to skip. Default: 0 |
+| `--limit <n>` | Maximum matches to return |
+| `--format` | `json` (default) or `ndjson` |
+| `--summary` | Counts of the matches by type, layer and block. No entities |
+| `--include-source` | Add each entity's source record bytes |
+| `-o`, `--output` | Output file. Default: standard output |
+
+The schema is `schemas/dwg-query.schema.json` (`schemaVersion` 1). With
+`--json` and the default JSON format, the result is `data` in the envelope.
+NDJSON, and `-o -`, occupy stdout and the envelope moves to stderr. Page
+until `truncated` is false.
+
+```sh
+mrinterop dwg query plan.dwg --layer A-WALL --type Line --limit 50 --json
+mrinterop dwg query plan.dwg --handle 2F1 --fields all --json
+mrinterop dwg query plan.dwg --summary --json
+mrinterop dwg query plan.dwg --layer A-WALL --format ndjson --json 2>envelope.json
+```

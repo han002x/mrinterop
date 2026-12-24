@@ -1,0 +1,172 @@
+---
+title: Mapping endpoints
+description: Read the default mapping and schema, validate a mapping, and dry-run it against an uploaded Revit file.
+---
+
+These endpoints serve the mapping editor. The first three need no session.
+Preview and node inspection need a project file and work on **Revit files
+only**. The viewer previews DWG mappings in the browser from the prepared GLB.
+
+Routes that accept `format` take `glb` (default) or `ifc`.
+
+## Default mapping
+
+`GET /api/mapping/default` returns the complete default Revit mapping, with every field filled in,
+including the `ifc` block. See [defaults](/docs/export-configuration#defaults).
+
+## Schema
+
+`GET /api/mapping/schema` returns the values that mapping enums and lists accept, so a client can build
+pickers without hard-coding them:
+
+```json
+{
+  "groupKeys": ["storey", "category", "class", "family", "type"],
+  "elementTokens": ["label", "id", "uniqueId", "ifcGlobalId", "name", "type", "family", "category", "class", "level"],
+  "groupTokens": ["auto", "key", "value", "count", "elevation"],
+  "identityKeys": ["uniqueId", "ifcGlobalId", "class", "type", "category", "categoryName", "level", "levelId", "hostId", "phaseCreated", "phaseDemolished", "elevation"],
+  "paramModes": ["all", "none", "filtered"],
+  "paramFormats": ["records", "flat"],
+  "paramSources": ["Element", "Instance", "Type"],
+  "noLevel": "No level",
+  "ifcClasses": ["IfcWall", "IfcDoor", "…", "IfcBuildingElementProxy"],
+  "revitCategories": [{ "value": "Abutment Foundation Tags", "id": -2006208, "enumName": "OST_AbutmentFoundationTags" }, "…"]
+}
+```
+
+`revitCategories` lists every built-in Revit category the decoder knows,
+including categories absent from the current model.
+
+## Validate a mapping
+
+`POST /api/mapping/validate?format=` takes a mapping as its body and always
+returns `200`:
+
+```json
+{ "valid": true, "issues": [], "mapping": { "sections": { "elements": true, "…": "…" }, "…": "…" } }
+```
+
+```json
+{
+  "valid": false,
+  "issues": [
+    { "path": "naming.element", "message": "unknown token {foo}; use one of {label} {id} {uniqueId} {ifcGlobalId} {name} {type} {family} {category} {class} {level}" },
+    { "path": "hierarchy.groupBy[1]", "message": "'storey' is listed twice" }
+  ]
+}
+```
+
+A JSON shape error, such as an unknown key inside `ifc`, is reported with an
+empty `path`.
+
+A valid response includes the **normalized** mapping, with defaults filled in.
+The `ifc` block's value rules (names, duplicates) are checked only with
+`format=ifc`. Unknown keys inside `ifc` are rejected for both formats.
+
+## Preview a mapping
+
+`POST /api/projects/{project}/files/{file}/preview?format=&offset=&limit=&show=&q=`
+
+Body: a mapping, or no body for the default. An invalid mapping returns `400`
+with `issues`. The server resolves every drawn
+element and room against the mapping without building geometry. Preview and
+conversion share one resolver, so the preview matches the output.
+
+| Query | Default | |
+| --- | --- | --- |
+| `format` | `glb` | `ifc` previews IFC classes, property counts and the IFC spatial tree |
+| `offset` | `0` | First row to return |
+| `limit` | `500` | Rows to return, at most `5000` |
+| `show` | `all` | `all`, `included` or `excluded` |
+| `q` | none | Case-insensitive text matched against node name, category, type, level, family and class, or an exact element id |
+
+```json
+{
+  "summary": { "elementsTotal": 497, "elementsIncluded": 353, "roomsTotal": 14, "roomsIncluded": 14,
+               "facesIncluded": 20176, "groups": 6, "views": 44, "links": 0, "referenced": 795,
+               "excludedBy": { "category 'Curtain Wall Mullions' excluded": 144 } },
+  "tree": [
+    { "name": "Revit elements (353 elements, 20176 faces, 19219 colored)", "kind": "section", "count": 353,
+      "children": [{ "name": "Foundation (-800 mm)", "kind": "group", "count": 15, "children": [] }, "…"] },
+    { "name": "Rooms (14)", "kind": "section", "count": 14, "children": [] }
+  ],
+  "issues": [],
+  "total": 144, "offset": 0, "limit": 1,
+  "rows": [
+    { "kind": "element", "id": 423134, "uniqueId": "59371552-5800-43eb-9ba3-609565158fc5-000674de",
+      "ifcGlobalId": "1PDnLIM013wvkZO9Lb4$iR", "name": null,
+      "category": "Curtain Wall Mullions", "categoryId": -2000171, "class": "FamilyInstance",
+      "type": "64 x 128 rectangular", "family": "Rectangular Mullion", "levelId": 311, "level": "Level 1",
+      "phaseCreated": "Working Drawings", "included": false,
+      "excludedBy": "category 'Curtain Wall Mullions' excluded", "targetPath": [],
+      "nodeName": "64 x 128 rectangular [423134]", "faces": 6, "lines": 0, "materials": 1 }
+  ],
+  "ms": 21
+}
+```
+
+- `total` counts rows after `show` and `q`. `summary` covers the whole file.
+- `excludedBy` names the rule that removed a row, and `summary.excludedBy`
+  counts rows per rule. Excluded rows have an empty `targetPath`.
+- With `format=ifc`, rows add `ifcClass` and `ifcPropertyCount`, and
+  `targetPath` follows `IfcProject` > `IfcSite` > `IfcBuilding` >
+  `IfcBuildingStorey` > class. Views, links and referenced elements are left
+  out, because IFC export does not use them.
+
+Row fields are described in [mapped rows](/docs/data-model/application#mapped-rows).
+
+## Inspect one node
+
+`POST /api/projects/{project}/files/{file}/nodes/{element}?format=`
+
+Body: a mapping, or no body for the default. Returns what one element or room
+will carry in the output, built by the same code as the exporter. An element
+that is neither drawn nor a room returns `404`.
+
+<Tabs items={['format=glb', 'format=ifc']}>
+<Tab value="format=glb">
+The node name and its `extras`. Scalar extras are strings, and record lists
+are nested arrays, as they appear in the GLB:
+
+```json
+{
+  "name": "SIP 202mm Wall - conc clad [198694]",
+  "extras": {
+    "rvt:elementId": "198694",
+    "rvt:uniqueId": "ef57b02a-5e81-49e7-93bb-ae5f002d921c-00030826",
+    "rvt:ifcGlobalId": "3lLx0gNe59vvExhby0Bfew",
+    "rvt:class": "SWall",
+    "rvt:type": "SIP 202mm Wall - conc clad",
+    "rvt:category": "-2000011",
+    "rvt:categoryName": "Walls",
+    "rvt:level": "Level 2",
+    "rvt:levelId": "245423",
+    "rvt:phaseCreated": "Working Drawings",
+    "parameters": [{ "group": "Identity", "name": "Element Id", "value": "198694", "source": "Element", "id": "0" }, "…"],
+    "layers": [{ "function": "Structure", "core": "yes", "material": "Structure - Timber Insulated Panel - OSB",
+                 "materialId": "198373", "thickness": "15 mm", "color": "#b4804b" }, "…"],
+    "relations": [{ "relation": "Type", "field": "m_WallAttributesId", "target": "428955" }, "…"]
+  }
+}
+```
+</Tab>
+<Tab value="format=ifc">
+The node name and its property sets, with each value as the STEP literal the
+exporter writes:
+
+```json
+{
+  "name": "SIP 202mm Wall - conc clad [198694]",
+  "extras": {
+    "Custom_Identity": { "SourceId": "IFCTEXT('198694')" },
+    "RVT_Element_Identity": { "Category": "IFCTEXT('Walls')", "Class": "IFCTEXT('SWall')", "Level": "IFCTEXT('Level 2')" },
+    "RVT_Instance_Built-in": { "Base Offset": "IFCLENGTHMEASURE(-0.30000000000000004)" },
+    "RVT_Type_Built-in": { "Type Mark": "IFCTEXT('WT1')", "Keynote": "IFCTEXT('F10')" }
+  }
+}
+```
+
+This example adds a property rule that routes `Element Id` to
+`Custom_Identity.SourceId`.
+</Tab>
+</Tabs>

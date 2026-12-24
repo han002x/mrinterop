@@ -1,0 +1,156 @@
+---
+title: API overview
+description: Base URL, authentication, request rules, errors and server configuration for mrinterop-server.
+---
+
+`mrinterop-server` (`mrinterop-api/server`) is an [axum](https://docs.rs/axum)
+HTTP server that serves JSON under `/api`. The viewer forwards every `/api/*`
+request to it, so browser clients use the viewer's origin. Scripts can call
+the server directly.
+
+Start the server from the repository root:
+
+```sh
+npm ci
+export MRINTEROP_CLI_PATH="$PWD/node_modules/.bin/mrinterop"
+cargo run --locked -p mrinterop-server
+```
+
+For a local server, check `http://127.0.0.1:8787/api/health`. Compose exposes the
+API on port `8765` by default.
+
+## Endpoints
+
+| Method | Path | Auth | Page |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | none | below |
+| `GET` | `/api/converters` | none | below |
+| `GET` | `/api/auth/session` | session | [Authentication](/docs/api/auth) |
+| `POST` | `/api/auth/{action}` | varies | [Authentication](/docs/api/auth) |
+| `GET` `POST` | `/api/projects` | verified | [Projects](/docs/api/projects#projects) |
+| `GET` `PATCH` `DELETE` | `/api/projects/{project}` | owner | [Projects](/docs/api/projects#projects) |
+| `POST` | `/api/projects/{project}/files` | owner | [Files](/docs/api/projects#files) |
+| `GET` `DELETE` | `/api/projects/{project}/files/{file}` | owner | [Files](/docs/api/projects#files) |
+| `GET` | `/api/projects/{project}/files/{file}/prepared` | owner | [Files](/docs/api/projects#files) |
+| `POST` | `/api/projects/{project}/files/{file}/preview` | owner | [Mapping](/docs/api/mapping#preview-a-mapping) |
+| `POST` | `/api/projects/{project}/files/{file}/nodes/{element}` | owner | [Mapping](/docs/api/mapping#inspect-one-node) |
+| `POST` | `/api/projects/{project}/files/{file}/retry` | owner | [Files](/docs/api/projects#files) |
+| `POST` | `/api/projects/{project}/configurations` | owner | [Configurations](/docs/api/projects#configurations) |
+| `DELETE` | `/api/projects/{project}/configurations/{configuration}` | owner | [Configurations](/docs/api/projects#configurations) |
+| `POST` | `/api/projects/{project}/conversions` | owner | [Conversions](/docs/api/projects#conversions) |
+| `GET` `DELETE` | `/api/projects/{project}/conversions/{run}` | owner | [Conversions](/docs/api/projects#conversions) |
+| `POST` | `/api/projects/{project}/conversions/{run}/retry` | owner | [Conversions](/docs/api/projects#conversions) |
+| `GET` | `/api/projects/{project}/conversions/{run}/output` | owner | [Conversions](/docs/api/projects#conversions) |
+| `GET` | `/api/mapping/default` | none | [Mapping](/docs/api/mapping) |
+| `GET` | `/api/mapping/schema` | none | [Mapping](/docs/api/mapping) |
+| `POST` | `/api/mapping/validate` | none | [Mapping](/docs/api/mapping) |
+
+**Auth** values: *session* needs a signed-in user; *verified* also needs a
+verified email; *owner* also needs the project to belong to that user.
+
+<Callout type="warn" title="Removed endpoints">
+  The unauthenticated `/api/files`, `/api/convert`, `/api/convert/{source}`,
+  `/api/outputs`, `/api/presets` and `/api/configurations` routes were removed
+  when projects were added. Their handlers still exist for tests and internal
+  reuse, but the server does not mount them. Use the project endpoints instead.
+</Callout>
+
+## Authentication and request rules
+
+These rules apply to every `/api/auth/*` and `/api/projects/*` route:
+
+- **Session cookie.** Sign-in sets `mrinterop_session`, an `HttpOnly`,
+  `SameSite=Lax` cookie that lasts 7 days. It is marked `Secure` when
+  `MRINTEROP_PUBLIC_URL` starts with `https://`.
+- **Origin check.** Every request other than `GET`, `HEAD` or `OPTIONS` must
+  send an `Origin` header equal to `MRINTEROP_PUBLIC_URL`, ignoring a trailing
+  slash. Otherwise the server returns `403` with
+  `"Open MrInterop to submit this request."` Browsers send the header
+  automatically. Scripts must set it.
+- **No caching.** Responses carry `Cache-Control: private, no-store` and
+  `Vary: Cookie`.
+
+The `/api/health`, `/api/converters` and `/api/mapping/*` routes need neither
+a session nor an `Origin` header.
+
+```sh title="Sign in and list projects with curl"
+API=http://127.0.0.1:8787
+ORIGIN=http://localhost:4567   # must equal MRINTEROP_PUBLIC_URL
+
+curl -c jar.txt -H "Origin: $ORIGIN" -H 'content-type: application/json' \
+  -d '{"email":"admin@example.com","password":"correct horse battery"}' \
+  $API/api/auth/login
+
+curl -b jar.txt $API/api/projects
+```
+
+## Errors
+
+Every error is JSON:
+
+```json
+{ "error": "Human-readable message.", "issues": [{ "path": "naming.element", "message": "unknown token {foo}; …" }] }
+```
+
+`issues` is present when a preview or node request has an invalid mapping.
+Configuration saves and conversion requests fold mapping issues into `error`
+instead, as `"path: message; path: message"`.
+
+| Status | Meaning |
+| --- | --- |
+| `400` | Missing or invalid field, invalid mapping, wrong state (for example, retrying a run that did not fail) |
+| `401` | No valid session, or wrong email or password |
+| `403` | Email not verified, or the `Origin` check failed |
+| `404` | Unknown resource, or a project owned by another user |
+| `409` | A stale configuration revision or a deletion that would remove a running item |
+| `413` | Upload larger than the limit |
+| `422` | A Revit file the decoder cannot read (preview and node routes) |
+| `429` | More than 10 sign-in, sign-up, reset or resend attempts for one email in 15 minutes |
+| `500` | Storage failure. The message is generic and the detail goes to the server log |
+| `503` | Email delivery is not configured or failed |
+
+## Health and converters
+
+`GET /api/health` returns `{"ok": true, "server": "<server version>"}`.
+
+`GET /api/converters` lists the source formats the server converts:
+
+```json
+{
+  "converters": [
+    { "source": "dwg", "output": "glb", "contentType": "application/octet-stream" },
+    { "source": "rvt", "output": "glb", "outputs": ["glb", "ifc"], "contentType": "multipart/form-data" }
+  ]
+}
+```
+
+## Limits
+
+- Uploads are limited to `MRINTEROP_MAX_UPLOAD_MB` (default 200 MB). DWG uploads
+  are further limited to 128 MiB.
+- The viewer proxy accepts bodies up to the larger of that limit and 128 MB, and
+  waits up to 11 minutes for a response.
+- The server processes one queued file or conversion at a time. Each one runs
+  in a child process and is stopped after 10 minutes. See [processing queue](/docs/api/projects#processing-queue).
+- Decoded Revit files are cached in memory, up to the 4 most recent. A file
+  evicted from the cache is decoded again from disk when next used.
+
+## Server configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MRINTEROP_API_ADDR` | `127.0.0.1:8787` | Listen address. Compose uses `0.0.0.0:8765` |
+| `MRINTEROP_DATA_DIR` | `data` | Database, uploads, prepared files, outputs and logs. See [storage layout](/docs/data-model/application#storage-layout) |
+| `MRINTEROP_MAX_UPLOAD_MB` | `200` | Largest accepted upload |
+| `MRINTEROP_PUBLIC_URL` | `http://localhost:4567` | Public viewer URL. Used for the `Origin` check, email links and the `Secure` cookie flag |
+| `MRINTEROP_SMTP_HOST` | unset | SMTP server. Without it, sign-up, resend and password reset return `503` |
+| `MRINTEROP_SMTP_PORT` | `587` | SMTP port. STARTTLS is used unless the port is `1025` or `MRINTEROP_SMTP_ALLOW_INSECURE=true` |
+| `MRINTEROP_SMTP_USER` / `MRINTEROP_SMTP_PASSWORD` | unset | SMTP credentials |
+| `MRINTEROP_MAIL_FROM` | `MrInterop <hello@mrinterop.local>` | Sender address |
+| `MRINTEROP_ADMIN_EMAIL` / `MRINTEROP_ADMIN_PASSWORD` | unset | Provision a verified admin at startup. See [admin provisioning](/docs/api/auth#admin-provisioning) |
+| `MRINTEROP_ADMIN_NAME` | `Admin` | Name for a newly provisioned admin |
+| `MRINTEROP_CLI_PATH` | `mrinterop` on PATH | Installed CLI with the `api-worker-v1` protocol |
+| `MRINTEROP_ROOT` | the repository checkout | Repository root, used to find the DWG mapping worker |
+
+The viewer reads `MRINTEROP_API_URL` (default `http://127.0.0.1:8787`) for its
+proxy target, and `MRINTEROP_MAX_UPLOAD_MB` for its proxy body limit.
