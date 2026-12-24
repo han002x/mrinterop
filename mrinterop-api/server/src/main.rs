@@ -5,13 +5,14 @@
 //!
 //! Environment:
 //! * `MRINTEROP_API_ADDR` — listen address (default `127.0.0.1:8787`)
-//! * `MRINTEROP_DATA_DIR` — uploads, outputs and presets (default `./data`)
+//! * `MRINTEROP_DATA_DIR` — SQLite and local project files (default `./data`)
 //! * `MRINTEROP_MAX_UPLOAD_MB` — largest accepted upload (default 200)
 
 mod download;
 mod portal;
 mod routes;
 mod state;
+mod storage;
 #[cfg(test)]
 mod tests;
 
@@ -38,22 +39,37 @@ async fn main() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(200);
 
+    let mut args = std::env::args_os().skip(1);
+    let command = args.next();
+    if command.as_deref() == Some(std::ffi::OsStr::new("migrate-storage")) {
+        portal::migrate_storage(std::path::Path::new(&data))
+            .await
+            .expect("migrate project files");
+        return;
+    }
+
     let st = Arc::new(
-        state::AppState::new(data.clone().into(), max_mb * 1024 * 1024).expect("create data dir"),
+        state::AppState::from_env(data.clone().into(), max_mb * 1024 * 1024)
+            .expect("configure application storage"),
     );
-    portal::init(&st).expect("initialize application database");
-    if let Some(key) = std::env::args()
-        .nth(1)
-        .filter(|arg| arg == "--portal-worker")
-        .and_then(|_| std::env::args().nth(2))
-    {
-        if let Err(error) = portal::worker(st, &key).await {
+    if command.as_deref() == Some(std::ffi::OsStr::new("--portal-worker")) {
+        let key = args.next().expect("worker resource ID");
+        let scratch = args.next().expect("worker scratch directory");
+        if let Err(error) = portal::worker(
+            st,
+            key.to_str().expect("worker resource ID"),
+            std::path::Path::new(&scratch),
+        )
+        .await
+        {
             use axum::response::IntoResponse;
             tracing::error!(status=?error.into_response().status(), "worker failed");
             std::process::exit(1);
         }
         return;
     }
+    assert!(command.is_none(), "unknown command");
+    portal::init(&st).expect("initialize application database");
     portal::bootstrap_admin(&st)
         .await
         .expect("provision admin account from environment");

@@ -2,12 +2,14 @@
 
 mod auth;
 mod db;
+mod migration;
 mod projects;
 mod runs;
 mod worker;
 
 pub use auth::{auth, auth_get, bootstrap_admin, origin};
 pub use db::init;
+pub use migration::migrate_storage;
 pub use projects::{
     create_project, delete_config, delete_file, delete_project, delete_run, project, projects,
     rename_project, save_config, upload,
@@ -32,7 +34,7 @@ fn bad(text: &str) -> ApiError {
 fn missing() -> ApiError {
     err(StatusCode::NOT_FOUND, "This item could not be found.")
 }
-fn internal(e: impl std::fmt::Display) -> ApiError {
+pub(crate) fn internal(e: impl std::fmt::Display) -> ApiError {
     tracing::error!(error=%e,"project storage error");
     err(
         StatusCode::INTERNAL_SERVER_ERROR,

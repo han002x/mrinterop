@@ -32,3 +32,41 @@ The public API image builds with `docker build -f Dockerfile.api .`. For a conve
 ## Agent skill
 
 Install [mrinterop-cli/skill/SKILL.md](mrinterop-cli/skill/SKILL.md) in the agent's skills directory and place the authorized CLI binary on the agent's PATH. [CLI result schemas](mrinterop-cli/schemas/) describe the JSON contract. The HTTP API uses the CLI's versioned `api-worker-v1` stdin/stdout interface separately from the skill's normal CLI commands.
+
+### Project file storage
+
+For a standalone server, `MRINTEROP_STORAGE=local` (the default) stores project
+files alongside `application.sqlite3` under `MRINTEROP_DATA_DIR`. Set
+`MRINTEROP_STORAGE=seaweedfs` and provide `MRINTEROP_S3_ENDPOINT`,
+`MRINTEROP_S3_BUCKET`, `MRINTEROP_S3_ACCESS_KEY`, and
+`MRINTEROP_S3_SECRET_KEY` to use a provisioned SeaweedFS bucket.
+`MRINTEROP_S3_REGION` defaults to `us-east-1`. Use a different bucket per
+deployment. The API uses path-style S3 requests and keeps SQLite in
+`MRINTEROP_DATA_DIR` in either mode.
+
+The bucket uses these prefixes:
+
+| Prefix | Contents |
+| --- | --- |
+| `uploads/` | Source bytes and original filename sidecars |
+| `prepared/` | Prepared DWG GLBs |
+| `outputs/` | GLB and IFC exports and metadata sidecars |
+| `conversions/` | Resource-guard and worker logs |
+
+The API stages files for the private CLI and DWG mapper in temporary directories.
+Allow enough space in the system temp directory for a source and its working
+files. Deleting a project, file, or run removes its records and queues durable
+object deletion. The API retries any pending object deletions after restart.
+
+To move existing projects, stop the API and back up the entire data directory
+before running the new binary with the SeaweedFS environment:
+
+```sh
+mrinterop-server migrate-storage
+```
+
+The command reads the existing SQLite project records and copies their artifacts
+from `MRINTEROP_DATA_DIR`, preserving object keys and skipping objects already
+present. It can resume after an interrupted migration. Start the API in SeaweedFS
+mode after the command succeeds and check a project and its downloads before
+archiving the legacy file directories.

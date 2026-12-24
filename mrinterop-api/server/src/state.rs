@@ -1,3 +1,4 @@
+use crate::storage::{self, ProjectStorage, StorageResult};
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -27,33 +28,34 @@ impl OutputFormat {
 pub struct AppState {
     pub data: PathBuf,
     pub max_upload: usize,
+    pub storage: Box<dyn ProjectStorage>,
+    pub queue_lock: tokio::sync::Mutex<()>,
     pub parser_slots: tokio::sync::Semaphore,
 }
 
 impl AppState {
-    pub fn new(data: PathBuf, max_upload: usize) -> std::io::Result<Self> {
-        for directory in ["uploads", "outputs"] {
-            std::fs::create_dir_all(data.join(directory))?;
-        }
+    pub fn from_env(data: PathBuf, max_upload: usize) -> StorageResult<Self> {
+        let storage = match std::env::var("MRINTEROP_STORAGE").as_deref() {
+            Ok("seaweedfs") => storage::seaweed()?,
+            Ok("local") | Err(std::env::VarError::NotPresent) => storage::local(&data)?,
+            Ok(other) => return Err(format!("unknown MRINTEROP_STORAGE value {other}").into()),
+            Err(error) => return Err(error.to_string().into()),
+        };
+        Self::new(data, max_upload, storage)
+    }
+
+    pub fn new(
+        data: PathBuf,
+        max_upload: usize,
+        storage: Box<dyn ProjectStorage>,
+    ) -> StorageResult<Self> {
+        std::fs::create_dir_all(&data)?;
         Ok(Self {
             data,
             max_upload,
+            storage,
+            queue_lock: tokio::sync::Mutex::new(()),
             parser_slots: tokio::sync::Semaphore::new(1),
         })
-    }
-
-    pub fn upload_path(&self, id: &str) -> PathBuf {
-        self.data.join("uploads").join(format!("{id}.rvt"))
-    }
-    pub fn upload_meta_path(&self, id: &str) -> PathBuf {
-        self.data.join("uploads").join(format!("{id}.json"))
-    }
-    pub fn output_path(&self, job: &str, format: OutputFormat) -> PathBuf {
-        self.data
-            .join("outputs")
-            .join(format!("{job}.{}", format.extension()))
-    }
-    pub fn output_meta_path(&self, job: &str) -> PathBuf {
-        self.data.join("outputs").join(format!("{job}.json"))
     }
 }

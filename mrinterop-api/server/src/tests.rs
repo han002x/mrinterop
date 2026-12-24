@@ -7,7 +7,9 @@ use tower::ServiceExt;
 #[tokio::test]
 async fn production_does_not_expose_legacy_resources() {
     let data = std::env::temp_dir().join(format!("mrinterop-server-test-{}", uuid::Uuid::new_v4()));
-    let state = Arc::new(state::AppState::new(data.clone(), 1024 * 1024).unwrap());
+    let state = Arc::new(
+        state::AppState::new(data.clone(), 1024 * 1024, storage::local(&data).unwrap()).unwrap(),
+    );
     portal::init(&state).unwrap();
     let production = app(state, 1);
     for path in [
@@ -40,9 +42,11 @@ async fn production_does_not_expose_legacy_resources() {
 async fn deleting_portal_resources_removes_records_and_files() {
     use sha2::{Digest, Sha256};
     let d = std::env::temp_dir().join(format!("mrinterop-server-test-{}", uuid::Uuid::new_v4()));
-    let state = Arc::new(state::AppState::new(d.clone(), 1024 * 1024).unwrap());
+    let state = Arc::new(
+        state::AppState::new(d.clone(), 1024 * 1024, storage::local(&d).unwrap()).unwrap(),
+    );
     portal::init(&state).unwrap();
-    for dir in ["prepared", "conversions"] {
+    for dir in ["uploads", "prepared", "conversions", "outputs"] {
         std::fs::create_dir_all(d.join(dir)).unwrap();
     }
     let cookie_value = "test-session";
