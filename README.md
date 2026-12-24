@@ -1,6 +1,35 @@
-# MrInterop app
+<p align="center">
+  <img src="viewer/brand/mark.svg" alt="" width="72">
+</p>
 
-The browser viewer, HTTP API, and agent skill for MrInterop. Open GLB, embedded glTF, and DWG drawing JSON files locally at `/viewer`. RVT/DWG source file conversion requires the separately distributed MrInterop CLI.
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="viewer/brand/wordmark-dark.svg">
+    <img src="viewer/brand/wordmark.svg" alt="MrInterop" width="360">
+  </picture>
+</h1>
+
+<p align="center">
+  <strong>Open Revit and DWG models in the browser, without Autodesk software.</strong>
+</p>
+
+This repository holds the browser viewer, HTTP API, and agent skill for MrInterop. Open GLB, embedded glTF, and DWG drawing JSON files locally at `/viewer`. RVT/DWG source file conversion requires the MrInterop CLI, published on npm as [`mrinterop-cli`](https://www.npmjs.com/package/mrinterop-cli).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/viewer-dark.png">
+  <img src="docs/viewer-light.png" alt="The MrInterop viewer showing the Revit basic sample project in 3D. Objects are grouped by level on the left, and the selected roof's identity, references and material layers are listed on the right.">
+</picture>
+
+## What the viewer shows
+
+- **3D model.** Orbit, zoom, fit the whole model or frame the selection. Click an element to select it.
+- **Objects by level.** Revit elements are grouped by level, and DWG entities by layer. Search by name or handle, and show or hide each group.
+- **Element properties.** Identity, references, built-in parameters, and the material layers of walls, floors and roofs, with relations to other elements.
+- **Saved views.** Browse the model's views and cameras by type: 3D views, floor plans, elevations, sections and more.
+- **Private projects.** With the API running, sign in to upload RVT/DWG files, convert them, and download GLB or IFC exports.
+
+> [!NOTE]
+> MrInterop is an independent project. It is not affiliated with, endorsed by, or sponsored by Autodesk. Autodesk, Revit, AutoCAD, and DWG are trademarks of their respective owners. The file formats are undocumented, so parsing is based on investigation and may be incomplete or wrong for some files. Use only files you have the right to process.
 
 ## Run the viewer
 
@@ -15,25 +44,26 @@ Open <http://localhost:4567/viewer>. The local viewer does not require an accoun
 
 ## Run the conversion API
 
-The shared Axum HTTP API (`mrinterop-server`) lives in `mrinterop-api/server/`. Obtain a pinned CLI binary package for your platform from your private release channel. Check its checksum, extract `mrinterop`, and verify that the version matches your deployment.
+The shared Axum HTTP API (`mrinterop-server`) lives in `mrinterop-api/server/`. Install the pinned npm CLI dependency and point the server to it:
 
 ```sh
-sha256sum -c mrinterop-VERSION-linux-x86_64.tar.gz.sha256
-tar -xzf mrinterop-VERSION-linux-x86_64.tar.gz
-./mrinterop version --json
-export MRINTEROP_CLI_PATH="$PWD/mrinterop"
+npm ci
+./node_modules/.bin/mrinterop version --json
+export MRINTEROP_CLI_PATH="$PWD/node_modules/.bin/mrinterop"
 python3 scripts/with_resource_reserve.py -- cargo run --locked -p mrinterop-server
 ```
 
 The viewer proxies same-origin API calls to `MRINTEROP_API_URL` (default `http://127.0.0.1:8787`). The API needs Python 3 and Node.js for its worker and DWG mapper. Set `MRINTEROP_PUBLIC_URL` to the viewer origin and configure SMTP for account registration, or provision an admin using `MRINTEROP_ADMIN_EMAIL` and `MRINTEROP_ADMIN_PASSWORD`. Store project data in a persistent `MRINTEROP_DATA_DIR`. A separate documentation site can be supplied via `MRINTEROP_DOCS_URL`.
 
-The public API image builds with `docker build -f Dockerfile.api .`. For a conversion deployment, mount the installed CLI read-only and point `MRINTEROP_CLI_PATH` at the mount, or add it in a private derived image. Use a Linux binary compatible with the Debian Bookworm runtime and the container architecture.
+The npm package currently supports Linux x64 with glibc. It is an optional dependency so installs on other platforms still work; conversion there requires a compatible CLI supplied separately via `MRINTEROP_CLI_PATH`.
+
+The public API image builds with `docker build -f Dockerfile.api .` and includes the pinned npm CLI. The image build requires a Linux x64 target supported by the package. Override `MRINTEROP_CLI_PATH` to use a separately supplied compatible binary. Add `--build-arg MRINTEROP_SERVER_FEATURES=seaweedfs` to include the optional SeaweedFS storage backend; see [Project file storage](#project-file-storage).
 
 ## Agent skill
 
-Install [mrinterop-cli/skill/SKILL.md](mrinterop-cli/skill/SKILL.md) in the agent's skills directory and place the authorized CLI binary on the agent's PATH. [CLI result schemas](mrinterop-cli/schemas/) describe the JSON contract. The HTTP API uses the CLI's versioned `api-worker-v1` stdin/stdout interface separately from the skill's normal CLI commands.
+Install [mrinterop-cli/skill/SKILL.md](mrinterop-cli/skill/SKILL.md) in the agent's skills directory and put the CLI on the agent's PATH (`npm install -g mrinterop-cli` on Linux x64). [CLI result schemas](mrinterop-cli/schemas/) describe the JSON contract. The HTTP API uses the CLI's versioned `api-worker-v1` stdin/stdout interface separately from the skill's normal CLI commands.
 
-### Project file storage
+## Project file storage
 
 Project files are stored on local disk by default: `MRINTEROP_STORAGE=local`
 keeps them alongside `application.sqlite3` under `MRINTEROP_DATA_DIR`. The
@@ -59,7 +89,7 @@ Both modes use the same object keys. Local mode maps them to paths under
 | `outputs/` | GLB and IFC exports and metadata sidecars |
 | `conversions/` | Resource-guard and worker logs |
 
-The API stages uploads and files for the private CLI and DWG mapper under
+The API stages uploads and files for the CLI and DWG mapper under
 `MRINTEROP_DATA_DIR/.scratch`. The API clears abandoned staging directories at
 startup. Allow enough space on that filesystem for uploads and working files.
 Deleting a project, file, or run removes its records and queues durable object
