@@ -42,6 +42,26 @@ npm --prefix viewer run dev
 
 Open <http://localhost:4567/viewer>. The local viewer does not require an account or API.
 
+## Install the CLI with curl
+
+The published CLI runs on Linux x86-64 with glibc 2.36 or newer. To install
+version 0.1.0 without Node.js or npm, download its public package, verify it,
+and install it in your home directory:
+
+```sh
+curl -fL https://registry.npmjs.org/mrinterop-cli/-/mrinterop-cli-0.1.0.tgz -o mrinterop-cli-0.1.0.tgz &&
+  echo 'cc03c42f8d87c764e0b5529299c7fbdc678fe6483c8eff8431eb0a59b6e53b4e4ad18662a3cacbe6256b1cb17fdef78d0046ecb76c1732d5a54a70035cdce1f6  mrinterop-cli-0.1.0.tgz' | sha512sum -c - &&
+  mkdir -p "$HOME/.local/share/mrinterop/0.1.0" "$HOME/.local/bin" &&
+  tar -xzf mrinterop-cli-0.1.0.tgz -C "$HOME/.local/share/mrinterop/0.1.0" --strip-components=1 &&
+  install -m 755 "$HOME/.local/share/mrinterop/0.1.0/mrinterop" "$HOME/.local/bin/mrinterop" &&
+  "$HOME/.local/bin/mrinterop" version --json
+```
+
+Add `$HOME/.local/bin` to your `PATH` to run `mrinterop` by name. The package's
+license notices are in `$HOME/.local/share/mrinterop/0.1.0/licenses/`. This
+command installs the pinned version; check the [npm package page](https://www.npmjs.com/package/mrinterop-cli)
+for newer releases.
+
 ## Run the conversion API
 
 The shared Axum HTTP API (`mrinterop-server`) lives in `mrinterop-api/server/`. Install the pinned npm CLI dependency and point the server to it:
