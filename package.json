@@ -1,0 +1,7 @@
+{
+  "name": "mrinterop-app",
+  "private": true,
+  "optionalDependencies": {
+    "mrinterop-cli": "0.1.0"
+  }
+}
