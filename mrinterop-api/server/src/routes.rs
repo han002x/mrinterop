@@ -49,7 +49,7 @@ struct WorkerResponse {
 }
 
 pub async fn run_worker(st: &AppState, operation: Value) -> ApiResult<Value> {
-    let scratch = tempfile::tempdir().map_err(ApiError::unavailable)?;
+    let scratch = st.scratch().map_err(ApiError::unavailable)?;
     run_worker_at(st, scratch.path(), operation).await
 }
 
@@ -190,7 +190,7 @@ pub async fn preview(
     Query(query): Query<PreviewQuery>,
     body: Option<Json<Value>>,
 ) -> ApiResult<Json<Value>> {
-    let scratch = tempfile::tempdir().map_err(ApiError::unavailable)?;
+    let scratch = st.scratch().map_err(ApiError::unavailable)?;
     stage_upload(&st, scratch.path(), &id).await?;
     run_worker_at(
         &st,
@@ -207,7 +207,7 @@ pub async fn node(
     Query(query): Query<FormatQuery>,
     body: Option<Json<Value>>,
 ) -> ApiResult<Json<Value>> {
-    let scratch = tempfile::tempdir().map_err(ApiError::unavailable)?;
+    let scratch = st.scratch().map_err(ApiError::unavailable)?;
     stage_upload(&st, scratch.path(), &id).await?;
     run_worker_at(
         &st,

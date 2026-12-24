@@ -113,7 +113,7 @@ pub async fn upload(
             return Err(bad("Choose an RVT-family or DWG source file."));
         }
         let key = id();
-        let scratch = tempfile::tempdir().map_err(internal)?;
+        let scratch = st.scratch().map_err(internal)?;
         let source = scratch.path().join("source");
         let metadata = scratch.path().join("metadata");
         let mut out = tokio::fs::File::create(&source).await.map_err(internal)?;
@@ -135,10 +135,14 @@ pub async fn upload(
             .map_err(internal)?;
         let v = json!({"id":key,"name":name,"size":size,"source":if ext=="dwg"{"dwg"}else{"rvt"},"status":"queued","createdAt":now()});
         let keys = [upload_key(&key), upload_meta_key(&key)];
-        let _queue = st.queue_lock.lock().await;
-        owner(&st, &h, &p)?;
-        // Keep a cleanup record until SQLite commits the upload and its queue entry.
-        queue_deletes(&db(&st)?, &keys)?;
+        let _upload = {
+            let _queue = st.queue_lock.lock().await;
+            owner(&st, &h, &p)?;
+            // Journal the keys before writing so a restart can clean up abandoned uploads.
+            let upload = st.protect_upload(&keys);
+            queue_deletes(&db(&st)?, &keys)?;
+            upload
+        };
         st.storage
             .put_file(&keys[0], &source)
             .await
@@ -147,6 +151,8 @@ pub async fn upload(
             .put_file(&keys[1], &metadata)
             .await
             .map_err(internal)?;
+        let _queue = st.queue_lock.lock().await;
+        owner(&st, &h, &p)?;
         finish_upload(&st, &p, &v, &keys)?;
         return Ok(Json(v));
     }

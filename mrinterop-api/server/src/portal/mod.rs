@@ -5,6 +5,8 @@ mod db;
 mod migration;
 mod projects;
 mod runs;
+#[cfg(test)]
+mod tests;
 mod worker;
 
 pub use auth::{auth, auth_get, bootstrap_admin, origin};

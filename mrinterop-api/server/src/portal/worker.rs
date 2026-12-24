@@ -13,11 +13,7 @@ pub fn launch(st: Shared) {
     let cleanup = st.clone();
     tokio::spawn(async move {
         loop {
-            let pending = {
-                let _queue = cleanup.queue_lock.lock().await;
-                pending_deletes(&cleanup)
-            };
-            match pending {
+            match pending_deletes(&cleanup).await {
                 Ok(keys) => purge_objects(&cleanup, &keys).await,
                 Err(error) => tracing::error!(?error, "could not read pending object deletes"),
             }
@@ -130,7 +126,7 @@ async fn tick(st: &Shared) -> Result<()> {
 }
 
 async fn process(st: &Shared, key: &str, kind: &str, job: &Value) -> Result<Value> {
-    let scratch = tempfile::tempdir().map_err(internal)?;
+    let scratch = st.scratch().map_err(internal)?;
     let path = scratch.path();
     let log_path = path.join("worker.log");
     let outcome = guarded_worker(st, key, path, &log_path).await;

@@ -198,3 +198,34 @@ async fn deleting_portal_resources_removes_records_and_files() {
     drop(c);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn startup_clears_abandoned_staging_after_the_previous_api_exits() {
+    let data = tempfile::tempdir().unwrap();
+    let state = || {
+        state::AppState::new(
+            data.path().to_owned(),
+            1024 * 1024,
+            storage::local(data.path()).unwrap(),
+        )
+        .unwrap()
+    };
+
+    let mut first = state();
+    first.initialize_scratch().unwrap();
+    let abandoned = first.scratch().unwrap().keep();
+    let partial = abandoned.join("source");
+    std::fs::write(&partial, b"partial upload").unwrap();
+    let unrelated = data.path().join("saved-project");
+    std::fs::write(&unrelated, b"persistent data").unwrap();
+
+    let mut second = state();
+    assert!(second.initialize_scratch().is_err());
+    assert!(partial.exists());
+
+    drop(first);
+    second.initialize_scratch().unwrap();
+    assert!(!abandoned.exists());
+    assert!(unrelated.exists());
+    assert!(second.scratch().unwrap().path().starts_with(data.path()));
+}

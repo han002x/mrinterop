@@ -48,15 +48,13 @@ async fn main() {
         return;
     }
 
-    let st = Arc::new(
-        state::AppState::from_env(data.clone().into(), max_mb * 1024 * 1024)
-            .expect("configure application storage"),
-    );
+    let mut st = state::AppState::from_env(data.clone().into(), max_mb * 1024 * 1024)
+        .expect("configure application storage");
     if command.as_deref() == Some(std::ffi::OsStr::new("--portal-worker")) {
         let key = args.next().expect("worker resource ID");
         let scratch = args.next().expect("worker scratch directory");
         if let Err(error) = portal::worker(
-            st,
+            Arc::new(st),
             key.to_str().expect("worker resource ID"),
             std::path::Path::new(&scratch),
         )
@@ -69,6 +67,9 @@ async fn main() {
         return;
     }
     assert!(command.is_none(), "unknown command");
+    st.initialize_scratch()
+        .expect("initialize API scratch directory");
+    let st = Arc::new(st);
     portal::init(&st).expect("initialize application database");
     portal::bootstrap_admin(&st)
         .await

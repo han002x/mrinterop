@@ -153,13 +153,18 @@ async fn purge_object(st: &Shared, key: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn pending_deletes(st: &Shared) -> Result<Vec<String>> {
+pub(super) async fn pending_deletes(st: &Shared) -> Result<Vec<String>> {
+    let _queue = st.queue_lock.lock().await;
     let c = db(st)?;
     let mut query = c
         .prepare("SELECT key FROM pending_object_deletes ORDER BY rowid")
         .map_err(internal)?;
     let rows = query.query_map([], |row| row.get(0)).map_err(internal)?;
-    rows.collect::<rusqlite::Result<_>>().map_err(internal)
+    let mut keys = rows
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .map_err(internal)?;
+    st.exclude_active_uploads(&mut keys);
+    Ok(keys)
 }
 
 pub(super) fn ensure_idle(items: &[Value]) -> Result<()> {

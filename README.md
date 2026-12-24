@@ -53,10 +53,11 @@ The bucket uses these prefixes:
 | `outputs/` | GLB and IFC exports and metadata sidecars |
 | `conversions/` | Resource-guard and worker logs |
 
-The API stages files for the private CLI and DWG mapper in temporary directories.
-Allow enough space in the system temp directory for a source and its working
-files. Deleting a project, file, or run removes its records and queues durable
-object deletion. The API retries any pending object deletions after restart.
+The API stages uploads and files for the private CLI and DWG mapper under
+`MRINTEROP_DATA_DIR/.scratch`. The API clears abandoned staging directories at
+startup. Allow enough space on that filesystem for uploads and working files.
+Deleting a project, file, or run removes its records and queues durable object
+deletion. The API retries any pending object deletions after restart.
 
 To move existing projects, stop the API and back up the entire data directory
 before running the new binary with the SeaweedFS environment:
